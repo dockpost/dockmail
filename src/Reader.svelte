@@ -2,6 +2,7 @@
   import { Button } from "@dockpost/components";
   import type { Dockpost, RenderedMessage } from "@dockpost/sdk";
 
+  import Attachments from "./Attachments.svelte";
   import { type MessageWindow, sender, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
 
@@ -38,6 +39,7 @@
     <h1>{message.subject || t("noSubject")}</h1>
     <p class="muted">{sender(message)} · {when(message.receivedAt)}</p>
   </header>
+  <Attachments {dockpost} {ref} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if rendered?.remoteBlocked}
     <p class="banner">

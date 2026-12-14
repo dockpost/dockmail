@@ -1,8 +1,8 @@
 id          = "dockpost.mail-classic"
-version     = "0.2.2"
+version     = "0.3.0"
 key         = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP"
 provides    = ["mail.view"]
-requires    = ["mail.store ^1.1"]
+requires    = ["mail.store ^1.2"]
 permissions = ["mail:read", "mail:write", "mail:send"]
 languages   = ["en", "de"]
 
