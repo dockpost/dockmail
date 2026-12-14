@@ -99,5 +99,19 @@
   "folders.collapse": "Unterordner von {name} ausblenden",
   "folders.hiddenByParent": "Mit dem übergeordneten Ordner ausgeblendet",
   "compose.window": "Neues Fenster",
-  "compose.dock": "Zurück ins Hauptfenster"
+  "compose.dock": "Zurück ins Hauptfenster",
+  "command.sync": "Synchronisieren",
+  "sync.running": "Synchronisiert …",
+  "message.markUnread": "Als ungelesen markieren",
+  "message.markRead": "Als gelesen markieren",
+  "message.loadOnce": "Diesmal laden",
+  "compose.from": "Von",
+  "format": "Formatierung",
+  "format.bold": "Fett",
+  "format.italic": "Kursiv",
+  "format.list": "Liste",
+  "format.quote": "Zitat",
+  "format.link": "Link",
+  "format.linkAddress": "Linkadresse",
+  "format.linkSelect": "Markiere zuerst den Text für den Link."
 }

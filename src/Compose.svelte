@@ -1,8 +1,10 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { OutgoingMessage, Dockpost } from "@dockpost/sdk";
+  import type { Account, OutgoingMessage, Dockpost } from "@dockpost/sdk";
+  import { onMount } from "svelte";
 
   import { formatRecipients, parseRecipients } from "./addresses";
+  import { fromText, toText } from "./richtext";
   import type { ComposeWindow } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
 
@@ -23,6 +25,59 @@
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
 
+  /** The account the message is sent from; switching moves the draft. */
+  // svelte-ignore state_referenced_locally
+  let from = $state(account);
+  let accounts: Account[] = $state([]);
+  onMount(() => {
+    dockpost.mail
+      .accounts()
+      .then((list) => (accounts = list))
+      .catch((e) => (error = errorMessage(e)));
+    if (!editor) return;
+    editor.innerHTML = message.html ?? fromText(message.text);
+    if (to) editor.focus();
+  });
+
+  // ponytail: execCommand is deprecated but the one editing API every webview has; a
+  // small editor model replaces it when one of them drops it.
+  const FORMATS = [
+    { id: "bold", command: "bold", label: "B" },
+    { id: "italic", command: "italic", label: "I" },
+    { id: "list", command: "insertUnorderedList", label: "•" },
+    { id: "quote", command: "formatBlock", value: "blockquote", label: "“" },
+  ] as const;
+
+  function format(command: string, value?: string) {
+    editor?.focus();
+    document.execCommand(command, false, value);
+    changed();
+  }
+
+  function startLink() {
+    const selection = getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range || !editor?.contains(range.commonAncestorContainer) || range.collapsed) {
+      error = t("format.linkSelect");
+      return;
+    }
+    error = null;
+    linking = { range, url: "" };
+  }
+
+  function finishLink(event: KeyboardEvent) {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const link = linking;
+    linking = null;
+    if (!link || event.key === "Escape" || !link.url.trim()) return editor?.focus();
+    const url = /^(https?:|mailto:)/i.test(link.url.trim()) ? link.url.trim() : `https://${link.url.trim()}`;
+    editor?.focus();
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(link.range);
+    format("createLink", url);
+  }
   // svelte-ignore state_referenced_locally
   let to = $state(formatRecipients(message.to));
   // svelte-ignore state_referenced_locally
@@ -31,8 +86,9 @@
   let showCc = $state(Boolean(message.cc?.length));
   // svelte-ignore state_referenced_locally
   let subject = $state(message.subject);
-  // svelte-ignore state_referenced_locally
-  let text = $state(message.text);
+  let editor: HTMLDivElement | undefined = $state();
+  /** The selection a link is being added to, while its address is typed. */
+  let linking: { range: Range; url: string } | null = $state(null);
   let status = $state("");
   let error: string | null = $state(null);
   let busy = $state(false);
@@ -47,7 +103,8 @@
         to: toList.recipients,
         cc: ccList.recipients,
         subject,
-        text,
+        text: editor ? toText(editor.innerHTML) : message.text,
+        html: editor?.textContent?.trim() ? editor.innerHTML : null,
         replyToEmail: message.replyToEmail ?? null,
       },
       invalid: [...toList.invalid, ...ccList.invalid],
@@ -56,7 +113,7 @@
 
   async function save() {
     clearTimeout(timer);
-    const saved = await dockpost.mail.saveDraft({ account, draft, message: current().message });
+    const saved = await dockpost.mail.saveDraft({ account: from, draft, message: current().message });
     draft = saved.id;
     status = t("compose.saved");
   }
@@ -80,7 +137,7 @@
     busy = true;
     try {
       await save();
-      const { queued } = await dockpost.mail.send({ account, draft: draft! });
+      const { queued } = await dockpost.mail.send({ account: from, draft: draft! });
       onclose({ sent: true, queued });
     } catch (e) {
       error = errorMessage(e);
@@ -106,7 +163,7 @@
     busy = true;
     try {
       await save();
-      await move.to({ kind: "compose", account, draft, message: current().message });
+      await move.to({ kind: "compose", account: from, draft, message: current().message });
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -117,8 +174,21 @@
   async function discard() {
     clearTimeout(timer);
     try {
-      if (draft) await dockpost.mail.discardDraft({ account, draft });
+      if (draft) await dockpost.mail.discardDraft({ account: from, draft });
       onclose({ discarded: true });
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Saves the message as a draft of `next` and removes it from the account it was in. */
+  async function changeSender(next: string) {
+    const before = { account: from, draft };
+    from = next;
+    draft = undefined;
+    try {
+      await save();
+      if (before.draft) await dockpost.mail.discardDraft({ account: before.account, draft: before.draft });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -138,6 +208,12 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown}>
   <label>
+    <span>{t("compose.from")}</span>
+    <select value={from} onchange={(e) => changeSender(e.currentTarget.value)}>
+      {#each accounts as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
+    </select>
+  </label>
+  <label>
     <span>{t("compose.to")}</span>
     <!-- svelte-ignore a11y_autofocus -->
     <input bind:value={to} oninput={changed} autofocus={!to} autocomplete="off" />
@@ -147,8 +223,17 @@
     <label><span>{t("compose.cc")}</span><input bind:value={cc} oninput={changed} autocomplete="off" /></label>
   {/if}
   <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
-  <!-- svelte-ignore a11y_autofocus -->
-  <textarea bind:value={text} oninput={changed} aria-label={t("compose.message")} autofocus={Boolean(to)}></textarea>
+  <div class="toolbar" role="toolbar" aria-label={t("format")}>
+    {#each FORMATS as f (f.id)}
+      <button type="button" class={f.id} onmousedown={(e) => e.preventDefault()} onclick={() => format(f.command, "value" in f ? f.value : undefined)} aria-label={t(`format.${f.id}`)} title={t(`format.${f.id}`)}>{f.label}</button>
+    {/each}
+    <button type="button" onmousedown={(e) => e.preventDefault()} onclick={startLink} title={t("format.link")}>{t("format.link")}</button>
+    {#if linking}
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="url" bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} autofocus />
+    {/if}
+  </div>
+  <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed}></div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <footer>
     <Button variant="primary" type="submit" disabled={busy}>{t("compose.send")}</Button>
@@ -179,7 +264,8 @@
     color: var(--muted);
   }
   input,
-  textarea {
+  select,
+  .editor {
     flex: 1;
     border: 0;
     background: transparent;
@@ -187,10 +273,47 @@
     font: inherit;
     outline: none;
   }
-  textarea {
+  .editor {
     padding: 14px 20px;
-    resize: none;
     line-height: 1.5;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .editor :global(blockquote) {
+    margin: 0 0 0 4px;
+    padding-left: 12px;
+    border-left: 3px solid var(--line);
+    color: var(--muted);
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .toolbar button {
+    min-width: 28px;
+    height: 26px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .toolbar button:hover {
+    background: var(--hover);
+  }
+  .toolbar .bold {
+    font-weight: 700;
+  }
+  .toolbar .italic {
+    font-style: italic;
+  }
+  .toolbar .url {
+    flex: 1;
+    margin-left: 6px;
   }
   .link {
     border: 0;
