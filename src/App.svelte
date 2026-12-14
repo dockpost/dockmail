@@ -56,6 +56,11 @@
     dockpost.shell.badge(unread).catch(() => {});
   });
 
+  // A toast sits where the compose form has its Send button: a message being written closes it.
+  $effect(() => {
+    if (composing) toast = null;
+  });
+
   /** Moves the message being written into a window of its own. */
   const detach = {
     get label() {

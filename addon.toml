@@ -1,5 +1,5 @@
 id          = "dockpost.mail-classic"
-version     = "0.2.1"
+version     = "0.2.2"
 key         = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP"
 provides    = ["mail.view"]
 requires    = ["mail.store ^1.1"]
