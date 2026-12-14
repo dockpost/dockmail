@@ -16,6 +16,8 @@
     onopen,
     onmarkread,
     oncompose,
+    onsync,
+    syncing,
   }: {
     dockpost: Dockpost;
     accounts: Account[];
@@ -24,6 +26,8 @@
     onopen: (account: string, mailbox: string) => void;
     onmarkread: (account: string, mailbox: string) => void;
     oncompose: () => void;
+    onsync: () => void;
+    syncing: boolean;
   } = $props();
 
   let settings: Record<string, FolderSettings> = $state({});
@@ -123,6 +127,9 @@
   {#if accounts.length}
     <div class="compose">
       <Button variant="primary" onclick={oncompose} title="{t('command.compose')} (C)"><Icon name="compose" />{t("command.compose")}</Button>
+      <Button variant="quiet" onclick={onsync} disabled={syncing} title="{t('command.sync')} (G)">
+        <span class:spin={syncing}><Icon name="sync" /></span>{t(syncing ? "sync.running" : "command.sync")}
+      </Button>
     </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -276,7 +283,22 @@
   }
   .compose {
     display: grid;
+    gap: 4px;
     margin: 0 4px 14px;
+  }
+  .spin {
+    display: inline-flex;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation: none;
+    }
   }
   .account {
     display: flex;

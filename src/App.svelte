@@ -40,6 +40,8 @@
   let composer: Compose | undefined = $state();
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The accounts a sync the user asked for still waits on. */
+  let syncing: string[] = $state([]);
 
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -106,6 +108,30 @@
       message = rendered;
       if (!rendered) error = t("message.gone");
     } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Shows the message being read with its remote images, this once. */
+  async function loadOnce() {
+    const email = reading;
+    const ref = email && refOf(email);
+    if (!email || !ref) return;
+    try {
+      const rendered = await dockpost.mail.message(ref, { loadRemote: true });
+      if (reading?.id === email.id) message = rendered;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function syncNow() {
+    if (syncing.length) return;
+    syncing = accounts.map((a) => a.id);
+    try {
+      await dockpost.mail.sync();
+    } catch (e) {
+      syncing = [];
       error = errorMessage(e);
     }
   }
@@ -260,6 +286,7 @@
 
   const actions: Record<string, { key: string; run: () => unknown }> = {
     compose: { key: "C", run: () => compose() },
+    sync: { key: "G", run: syncNow },
     reply: { key: "R", run: reply },
     window: { key: "O", run: () => openWindow(reading) },
     next: { key: "J", run: () => step(1) },
@@ -309,7 +336,13 @@
     };
     registerCommands();
     const offLanguage = dockpost.on("language", registerCommands);
-    const offSync = dockpost.on("mail.synced", () => void load());
+    const offSync = dockpost.on("mail.synced", ({ account, error: failed }) => {
+      if (syncing.includes(account)) {
+        syncing = syncing.filter((a) => a !== account);
+        if (failed) error = errorMessage(failed);
+      }
+      void load();
+    });
     const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
     // A search result: its folder, with the message open, even if the list's first page lacks it.
     const offShow = dockpost.on("show", async (data) => {
@@ -339,7 +372,7 @@
 <svelte:window {onkeydown} />
 
 <div class="panes" class:focus>
-  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} onmarkread={markFolderRead} oncompose={() => compose()} />
+  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} onmarkread={markFolderRead} oncompose={() => compose()} onsync={syncNow} syncing={syncing.length > 0} />
 
   <section class="list" aria-label={t("list")}>
     {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -425,6 +458,9 @@
         <div class="tools">
           <Button variant="quiet" onclick={reply} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
           <Button variant="quiet" onclick={archive} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
+          <Button variant="quiet" onclick={() => toggle("seen")} title="{t('command.toggle-read')} (U)">
+            {t(reading.flags.seen ? "message.markUnread" : "message.markRead")}
+          </Button>
           <Button variant="quiet" onclick={() => openWindow(reading)} title="{t('message.window')} (O)">{t("message.window")}</Button>
           {#each offered as action (action.addon + "/" + action.id)}
             <Button variant="quiet" onclick={() => handOver(action)}>{action.title}</Button>
@@ -437,6 +473,7 @@
       {#if message?.remoteBlocked}
         <p class="banner">
           {t("message.remoteBlocked")}
+          <Button onclick={loadOnce}>{t("message.loadOnce")}</Button>
           <Button onclick={trustSender}>{t("message.alwaysLoad", { sender: reading.from[0]?.email ?? "" })}</Button>
         </p>
       {/if}

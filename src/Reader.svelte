@@ -12,9 +12,9 @@
   let error: string | null = $state(null);
   const ref = $derived({ account: message.account, email: message.email });
 
-  async function load() {
+  async function load(loadRemote = false) {
     try {
-      rendered = await dockpost.mail.message(ref);
+      rendered = await dockpost.mail.message(ref, { loadRemote });
       error = rendered ? null : t("message.gone");
     } catch (e) {
       error = errorMessage(e);
@@ -42,6 +42,7 @@
   {#if rendered?.remoteBlocked}
     <p class="banner">
       {t("message.remoteBlocked")}
+      <Button onclick={() => load(true)}>{t("message.loadOnce")}</Button>
       <Button onclick={trustSender}>{t("message.alwaysLoad", { sender: message.from[0]?.email ?? "" })}</Button>
     </p>
   {/if}

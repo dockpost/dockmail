@@ -99,5 +99,19 @@
   "folders.collapse": "Hide the subfolders of {name}",
   "folders.hiddenByParent": "Hidden with its parent folder",
   "compose.window": "New window",
-  "compose.dock": "Back to main window"
+  "compose.dock": "Back to main window",
+  "command.sync": "Sync now",
+  "sync.running": "Syncing…",
+  "message.markUnread": "Mark as unread",
+  "message.markRead": "Mark as read",
+  "message.loadOnce": "Load this time",
+  "compose.from": "From",
+  "format": "Formatting",
+  "format.bold": "Bold",
+  "format.italic": "Italic",
+  "format.list": "List",
+  "format.quote": "Quote",
+  "format.link": "Link",
+  "format.linkAddress": "Link address",
+  "format.linkSelect": "Select the text to link first."
 }

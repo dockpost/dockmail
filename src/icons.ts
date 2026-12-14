@@ -24,6 +24,7 @@ export const GLYPHS = {
   eyeOff: "M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2 M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6 M9.9 9.9a3 3 0 0 0 4.2 4.2",
   compose: "M12 4H5v15h15v-7 M18 3l3 3-9 9H9v-3z",
   check: "M5 12.5l4.5 4.5L19 7",
+  sync: "M20 11a8 8 0 0 0-14.5-4.5L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.5 4.5L20 16 M20 20v-4h-4",
 } as const;
 
 export type IconName = keyof typeof ICONS;
