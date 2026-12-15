@@ -38,3 +38,14 @@ export function isMessageWindow(data: unknown): data is MessageWindow {
     typeof d.receivedAt === "string"
   );
 }
+
+/** A file size for people, such as `12 KB` or `1.5 MB`. */
+export function fileSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${bytes.toLocaleString(lang.current, { maximumFractionDigits: unit > 1 ? 1 : 0 })} ${units[unit]}`;
+}

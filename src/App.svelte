@@ -17,6 +17,7 @@
   import { slide } from "svelte/transition";
 
   import { hue, initials } from "./addresses";
+  import Attachments from "./Attachments.svelte";
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
   import { type ComposeWindow, isComposeWindow, type MessageWindow, sender, when } from "./format";
@@ -475,6 +476,10 @@
           </Button>
         </div>
       </header>
+      {@const ref = refOf(reading)}
+      {#if ref}
+        {#key reading.id}<Attachments {dockpost} {ref} />{/key}
+      {/if}
       {#if message?.remoteBlocked}
         <p class="banner">
           {t("message.remoteBlocked")}

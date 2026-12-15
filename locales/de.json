@@ -113,5 +113,9 @@
   "format.quote": "Zitat",
   "format.link": "Link",
   "format.linkAddress": "Linkadresse",
-  "format.linkSelect": "Markiere zuerst den Text für den Link."
+  "format.linkSelect": "Markiere zuerst den Text für den Link.",
+  "attachments": "Anhänge",
+  "attachments.save": "{name} in Downloads speichern",
+  "attachments.saved": "In Downloads gespeichert als {name}",
+  "attachments.unnamed": "Anhang"
 }

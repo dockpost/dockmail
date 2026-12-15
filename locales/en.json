@@ -113,5 +113,9 @@
   "format.quote": "Quote",
   "format.link": "Link",
   "format.linkAddress": "Link address",
-  "format.linkSelect": "Select the text to link first."
+  "format.linkSelect": "Select the text to link first.",
+  "attachments": "Attachments",
+  "attachments.save": "Save {name} to Downloads",
+  "attachments.saved": "Saved to Downloads as {name}",
+  "attachments.unnamed": "Attachment"
 }
