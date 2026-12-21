@@ -123,5 +123,7 @@
   "compose.filesLocal": "Files stay on this device until you send the message.",
   "compose.sending": "Sending …",
   "error.files-unsupported": "This account cannot send files yet",
-  "error.files-too-large": "A message holds at most {limit} MB of files"
+  "error.files-too-large": "A message holds at most {limit} MB of files",
+  "toast.refused": "Not sent; the message waits in the outbox above the list",
+  "attachments.saving": "Saving {name} …"
 }

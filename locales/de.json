@@ -123,5 +123,7 @@
   "compose.filesLocal": "Dateien bleiben auf diesem Gerät, bis du die Nachricht sendest.",
   "compose.sending": "Wird gesendet …",
   "error.files-unsupported": "Dieses Konto kann noch keine Dateien senden",
-  "error.files-too-large": "Eine Nachricht fasst höchstens {limit} MB an Dateien"
+  "error.files-too-large": "Eine Nachricht fasst höchstens {limit} MB an Dateien",
+  "toast.refused": "Nicht gesendet; die Nachricht liegt im Postausgang über der Liste",
+  "attachments.saving": "{name} wird gespeichert …"
 }

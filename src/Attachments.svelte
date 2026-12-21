@@ -24,6 +24,7 @@
   });
 
   async function save(attachment: Attachment) {
+    status = t("attachments.saving", { name: attachment.name ?? t("attachments.unnamed") });
     try {
       const { name } = await dockpost.mail.saveAttachment(ref, attachment.id);
       status = t("attachments.saved", { name });
