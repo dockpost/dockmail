@@ -34,8 +34,8 @@ jobs:
         run: npm ci --engine-strict && npm test && npm run build
 
       - name: Install dockpost-package
-        # mail.store 1.1 arrived after Dockpost v0.3.0: the packer from the commit that brought it.
-        run: cargo install --locked --git https://github.com/dockpost/dockpost --rev 60448cf8288c0ec89e3f597041aeffe9c7f50677 dockpost-package
+        # mail.store 1.3 arrived after Dockpost v0.4.0: the packer from the commit that brought it.
+        run: cargo install --locked --git https://github.com/dockpost/dockpost --rev c9a1ce0b5cfef33d20fbdb126123dc6bc1538aaf dockpost-package
 
       - name: Pack and sign
         env:
