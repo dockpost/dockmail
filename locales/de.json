@@ -117,5 +117,11 @@
   "attachments": "Anhänge",
   "attachments.save": "{name} in Downloads speichern",
   "attachments.saved": "In Downloads gespeichert als {name}",
-  "attachments.unnamed": "Anhang"
+  "attachments.unnamed": "Anhang",
+  "compose.attach": "Dateien anhängen",
+  "compose.detach": "{name} entfernen",
+  "compose.filesLocal": "Dateien bleiben auf diesem Gerät, bis du die Nachricht sendest.",
+  "compose.sending": "Wird gesendet …",
+  "error.files-unsupported": "Dieses Konto kann noch keine Dateien senden",
+  "error.files-too-large": "Eine Nachricht fasst höchstens {limit} MB an Dateien"
 }

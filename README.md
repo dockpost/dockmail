@@ -2,7 +2,7 @@
 
 The mail view of [Dockpost](https://github.com/dockpost/dockpost), the open-source,
 add-on based mail client: folders (reorder, hide and pick icons under "Edit"), message list,
-reading pane, writing and replying (C, R) with drafts and an outbox, archive with undo,
+reading pane, writing and replying (C, R) with attachments, drafts and an outbox, archive with undo,
 turning an email into an event or task through other views' actions, keyboard shortcuts
 (J/K, E, Z, U, S, F).
 

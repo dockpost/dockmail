@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Account, OutgoingMessage, Dockpost } from "@dockpost/sdk";
+  import type { Account, DraftFile, OutgoingMessage, Dockpost } from "@dockpost/sdk";
   import { onMount } from "svelte";
 
   import { formatRecipients, parseRecipients } from "./addresses";
   import { fromText, toText } from "./richtext";
-  import type { ComposeWindow } from "./format";
+  import { type ComposeWindow, fileSize } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     dockpost,
@@ -34,6 +35,12 @@
       .accounts()
       .then((list) => (accounts = list))
       .catch((e) => (error = errorMessage(e)));
+    if (draft) {
+      dockpost.mail
+        .drafts(from)
+        .then((list) => (files = list.find((d) => d.id === draft)?.files ?? []))
+        .catch((e) => (error = errorMessage(e)));
+    }
     if (!editor) return;
     editor.innerHTML = message.html ?? fromText(message.text);
     if (to) editor.focus();
@@ -89,6 +96,7 @@
   let editor: HTMLDivElement | undefined = $state();
   /** The selection a link is being added to, while its address is typed. */
   let linking: { range: Range; url: string } | null = $state(null);
+  let files: DraftFile[] = $state([]);
   let status = $state("");
   let error: string | null = $state(null);
   let busy = $state(false);
@@ -124,7 +132,30 @@
     timer = setTimeout(() => save().catch((e) => (error = errorMessage(e))), 1500);
   }
 
+  /** Lets the user choose files for the message, which must be a draft to hold them. */
+  async function attach() {
+    busy = true;
+    error = null;
+    try {
+      await save();
+      files = await dockpost.mail.attach({ account: from, draft: draft!, from: "dialog" });
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function detach(file: DraftFile) {
+    try {
+      files = await dockpost.mail.detach({ account: from, draft: draft!, file: file.id });
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   async function send() {
+    if (busy) return;
     const { message: next, invalid } = current();
     if (invalid.length) {
       error = t("compose.invalid", { addresses: invalid.join(", ") });
@@ -137,9 +168,11 @@
     busy = true;
     try {
       await save();
+      if (files.length) status = t("compose.sending");
       const { queued } = await dockpost.mail.send({ account: from, draft: draft! });
       onclose({ sent: true, queued });
     } catch (e) {
+      status = "";
       error = errorMessage(e);
     } finally {
       busy = false;
@@ -181,16 +214,36 @@
     }
   }
 
-  /** Saves the message as a draft of `next` and removes it from the account it was in. */
+  /**
+   * Saves the message as a draft of `next`, files included, and removes it from the account
+   * it was in. An account that cannot take the files leaves the sender as it was.
+   */
   async function changeSender(next: string) {
     const before = { account: from, draft };
+    busy = true;
+    error = null;
     from = next;
     draft = undefined;
     try {
       await save();
+      if (before.draft) {
+        try {
+          // Even if none show: a draft just opened may not have listed its files yet.
+          files = await dockpost.mail.attach({ account: next, draft: draft!, from: { account: before.account, draft: before.draft } });
+        } catch (e) {
+          const refused = draft!;
+          from = before.account;
+          draft = before.draft;
+          error = errorMessage(e);
+          await dockpost.mail.discardDraft({ account: next, draft: refused });
+          return;
+        }
+      }
       if (before.draft) await dockpost.mail.discardDraft({ account: before.account, draft: before.draft });
     } catch (e) {
       error = errorMessage(e);
+    } finally {
+      busy = false;
     }
   }
 
@@ -209,7 +262,7 @@
 <form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown}>
   <label>
     <span>{t("compose.from")}</span>
-    <select value={from} onchange={(e) => changeSender(e.currentTarget.value)}>
+    <select value={from} disabled={busy} onchange={(e) => changeSender(e.currentTarget.value)}>
       {#each accounts as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
     </select>
   </label>
@@ -232,8 +285,21 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input class="url" bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} autofocus />
     {/if}
+    <button type="button" class="attach" disabled={busy} onclick={attach}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
   <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed}></div>
+  {#if files.length}
+    <ul aria-label={t("attachments")}>
+      {#each files as file (file.id)}
+        <li>
+          <span class="name" title={file.name}>{file.name}</span>
+          <span class="muted">{fileSize(file.size)}</span>
+          <button type="button" class="link" disabled={busy} onclick={() => detach(file)} aria-label={t("compose.detach", { name: file.name })} title={t("compose.detach", { name: file.name })}>×</button>
+        </li>
+      {/each}
+      <li class="note muted">{t("compose.filesLocal")}</li>
+    </ul>
+  {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <footer>
     <Button variant="primary" type="submit" disabled={busy}>{t("compose.send")}</Button>
@@ -310,6 +376,45 @@
   }
   .toolbar .italic {
     font-style: italic;
+  }
+  .toolbar .attach {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-height: 30%;
+    margin: 0;
+    padding: 8px 20px;
+    border-top: 1px solid var(--line);
+    list-style: none;
+    overflow-y: auto;
+  }
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 280px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  li.note {
+    max-width: none;
+    border: 0;
+    background: none;
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .toolbar .url {
     flex: 1;

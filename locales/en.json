@@ -117,5 +117,11 @@
   "attachments": "Attachments",
   "attachments.save": "Save {name} to Downloads",
   "attachments.saved": "Saved to Downloads as {name}",
-  "attachments.unnamed": "Attachment"
+  "attachments.unnamed": "Attachment",
+  "compose.attach": "Attach files",
+  "compose.detach": "Remove {name}",
+  "compose.filesLocal": "Files stay on this device until you send the message.",
+  "compose.sending": "Sending …",
+  "error.files-unsupported": "This account cannot send files yet",
+  "error.files-too-large": "A message holds at most {limit} MB of files"
 }
