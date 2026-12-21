@@ -273,14 +273,16 @@
     compose({ to: reading.from, subject, text: "", replyToEmail: reading.id });
   }
 
-  function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean }) {
+  function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) {
     composing = null;
-    notify(t(result.queued ? "toast.queued" : result.sent ? "toast.sent" : result.discarded ? "toast.discarded" : "toast.saved"));
+    notify(t(result.refused ? "toast.refused" : result.queued ? "toast.queued" : result.sent ? "toast.sent" : result.discarded ? "toast.discarded" : "toast.saved"));
     void load();
   }
 
   async function resolve(entry: QueuedMessage, edit: boolean) {
     if (!open) return;
+    // Shown at once: the server may take a while to answer.
+    outbox = edit ? outbox.filter((q) => q.id !== entry.id) : outbox.map((q) => (q.id === entry.id ? { ...q, failed: false } : q));
     try {
       if (edit) await dockpost.mail.editSend({ account: open.account, id: entry.id });
       else await dockpost.mail.retrySend({ account: open.account, id: entry.id });
@@ -647,6 +649,8 @@
     border-bottom: 1px solid var(--line);
     background: var(--surface);
     font-size: 13px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
   .outbox.failed strong {
     color: #c2362f;

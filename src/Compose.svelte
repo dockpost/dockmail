@@ -21,7 +21,8 @@
     account: string;
     draft?: string;
     message: OutgoingMessage;
-    onclose: (result: { sent?: boolean; queued?: boolean; discarded?: boolean }) => void;
+    /** `refused` says why the server took no message; it then waits in the outbox. */
+    onclose: (result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
@@ -172,6 +173,8 @@
       const { queued } = await dockpost.mail.send({ account: from, draft: draft! });
       onclose({ sent: true, queued });
     } catch (e) {
+      const drafts = await dockpost.mail.drafts(from).catch(() => null);
+      if (draft && drafts && !drafts.some((d) => d.id === draft)) return onclose({ refused: errorMessage(e) });
       status = "";
       error = errorMessage(e);
     } finally {
