@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
   import type { Account, DraftFile, OutgoingMessage, Dockpost } from "@dockpost/sdk";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   import { formatRecipients, parseRecipients } from "./addresses";
   import { fromText, toText } from "./richtext";
@@ -44,7 +44,8 @@
     }
     if (!editor) return;
     editor.innerHTML = message.html ?? fromText(message.text);
-    if (to) editor.focus();
+    // Not `autofocus`: Svelte skips it while the button that opened the form has the focus.
+    (to ? editor : toInput)?.focus();
   });
 
   // ponytail: execCommand is deprecated but the one editing API every webview has; a
@@ -60,6 +61,14 @@
     editor?.focus();
     document.execCommand(command, false, value);
     changed();
+  }
+
+  async function addCc(click: MouseEvent) {
+    // The button sits in the label of "To", which would take the focus.
+    click.preventDefault();
+    showCc = true;
+    await tick();
+    ccInput?.focus();
   }
 
   function startLink() {
@@ -92,6 +101,8 @@
   let cc = $state(formatRecipients(message.cc));
   // svelte-ignore state_referenced_locally
   let showCc = $state(Boolean(message.cc?.length));
+  let toInput: HTMLInputElement | undefined = $state();
+  let ccInput: HTMLInputElement | undefined = $state();
   // svelte-ignore state_referenced_locally
   let subject = $state(message.subject);
   let editor: HTMLDivElement | undefined = $state();
@@ -269,14 +280,14 @@
       {#each accounts as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
     </select>
   </label>
-  <label>
+  <label for="compose-to">
     <span>{t("compose.to")}</span>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input bind:value={to} oninput={changed} autofocus={!to} autocomplete="off" />
-    {#if !showCc}<button type="button" class="link" onclick={() => (showCc = true)}>{t("compose.cc")}</button>{/if}
+    <!-- Before the field, though shown after it: Tab goes from the address to the subject. -->
+    {#if !showCc}<button type="button" class="link cc" onclick={addCc}>{t("compose.cc")}</button>{/if}
+    <input id="compose-to" bind:this={toInput} bind:value={to} oninput={changed} autocomplete="off" />
   </label>
   {#if showCc}
-    <label><span>{t("compose.cc")}</span><input bind:value={cc} oninput={changed} autocomplete="off" /></label>
+    <label><span>{t("compose.cc")}</span><input bind:this={ccInput} bind:value={cc} oninput={changed} autocomplete="off" /></label>
   {/if}
   <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
   <div class="toolbar" role="toolbar" aria-label={t("format")}>
@@ -285,8 +296,7 @@
     {/each}
     <button type="button" onmousedown={(e) => e.preventDefault()} onclick={startLink} title={t("format.link")}>{t("format.link")}</button>
     {#if linking}
-      <!-- svelte-ignore a11y_autofocus -->
-      <input class="url" bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} autofocus />
+      <input class="url" {@attach (input: HTMLInputElement) => input.focus()} bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} />
     {/if}
     <button type="button" class="attach" disabled={busy} onclick={attach}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
@@ -331,6 +341,9 @@
   label span {
     width: 56px;
     color: var(--muted);
+  }
+  .cc {
+    order: 1;
   }
   input,
   select,
