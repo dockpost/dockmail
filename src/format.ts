@@ -6,12 +6,16 @@ export const sender = (email: { from: Recipient[] }) => email.from[0]?.name || e
 
 export const when = (iso: string) => new Date(iso).toLocaleString(lang.current, { dateStyle: "short", timeStyle: "short" });
 
+export const names = (people: Recipient[]) => people.map((p) => p.name || p.email).join(", ");
+
 /** What a message window is opened with: the reference, and what its header shows at once. */
 export interface MessageWindow {
   account: string;
   email: string;
   subject: string;
   from: Recipient[];
+  /** Missing in what another Dockpost add-on or an older version opened. */
+  to?: Recipient[];
   receivedAt: string;
 }
 

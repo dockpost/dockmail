@@ -2,9 +2,10 @@
 
 The mail view of [Dockpost](https://github.com/dockpost/dockpost), the open-source,
 add-on based mail client: folders (reorder, hide and pick icons under "Edit"), message list,
-reading pane, writing and replying (C, R) with attachments, drafts and an outbox, archive with undo,
-turning an email into an event or task through other views' actions, keyboard shortcuts
-(J/K, E, Z, U, S, F).
+reading pane, writing with attachments, drafts and an outbox, replying to one or all with the
+original quoted, forwarding, archiving, deleting and moving with undo, turning an email into an
+event or task through other views' actions. Everything a message offers beyond its toolbar is
+under "More" (M), and every action has a key, shown there and in Dockpost's command search.
 
 It fills Dockpost's `mail.view` slot as add-on `dockpost.mail-classic`, and talks to
 Dockpost only through the public [SDK](https://www.npmjs.com/package/@dockpost/sdk) and

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Account, DraftFile, OutgoingMessage, Dockpost } from "@dockpost/sdk";
+  import type { Account, DraftFile, EmailRef, OutgoingMessage, Dockpost } from "@dockpost/sdk";
   import { onMount, tick } from "svelte";
 
   import { formatRecipients, parseRecipients } from "./addresses";
@@ -14,6 +14,7 @@
     account,
     draft = $bindable(),
     message,
+    forwarding,
     onclose,
     move,
   }: {
@@ -21,6 +22,8 @@
     account: string;
     draft?: string;
     message: OutgoingMessage;
+    /** The email being forwarded, whose attachments go along. */
+    forwarding?: EmailRef;
     /** `refused` says why the server took no message; it then waits in the outbox. */
     onclose: (result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
@@ -46,7 +49,26 @@
     editor.innerHTML = message.html ?? fromText(message.text);
     // Not `autofocus`: Svelte skips it while the button that opened the form has the focus.
     (to ? editor : toInput)?.focus();
+    if (forwarding) taking = takeFiles(forwarding);
   });
+
+  /** Settles once a forwarded email's attachments are in the draft. */
+  let taking: Promise<void> | undefined;
+
+  async function takeFiles(email: EmailRef) {
+    busy = true;
+    try {
+      if (!(await dockpost.mail.attachments(email)).length) return;
+      status = t("compose.takingFiles");
+      await save();
+      files = await dockpost.mail.attach({ account: from, draft: draft!, from: email });
+    } catch (e) {
+      status = "";
+      error = t("compose.filesMissing", { reason: errorMessage(e) });
+    } finally {
+      busy = false;
+    }
+  }
 
   // ponytail: execCommand is deprecated but the one editing API every webview has; a
   // small editor model replaces it when one of them drops it.
@@ -195,6 +217,7 @@
 
   /** Saves the message as a draft and closes the form; false if saving failed, which leaves it open. */
   export async function close(): Promise<boolean> {
+    await taking;
     try {
       await save();
       onclose({});
@@ -219,6 +242,7 @@
   }
 
   async function discard() {
+    await taking;
     clearTimeout(timer);
     try {
       if (draft) await dockpost.mail.discardDraft({ account: from, draft });
@@ -362,6 +386,7 @@
     white-space: pre-wrap;
   }
   .editor :global(blockquote) {
+    white-space: normal;
     margin: 0 0 0 4px;
     padding-left: 12px;
     border-left: 3px solid var(--line);

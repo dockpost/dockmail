@@ -1,25 +1,33 @@
-/** The plain-text alternative of what the editor wrote: lines, `- ` items, `> ` quotes, links with their address. */
-// ponytail: regular expressions over the editor's own simple markup; a nested quote loses its inner `>`.
+/** The plain-text alternative of what the editor holds: lines, `- ` items, `> ` quotes, links with their address. */
+// ponytail: regular expressions over sanitized markup; a quoted table becomes a line per row.
 export function toText(html: string): string {
-  const lines = html
+  let lines = html
+    .replace(/\s*\n\s*/g, " ")
     .replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) => {
       const shown = strip(label);
-      const target = decode(href);
-      return shown === target || `mailto:${shown}` === target ? shown : `${shown} (${target})`;
+      return !shown.trim() || shown === href || `mailto:${shown}` === href ? shown : `${shown} (${href})`;
     })
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<li[^>]*>/gi, "\n- ")
     .replace(/<\/li>/gi, "")
-    .replace(/<\/?(div|p|ul|ol|h\d)(\s[^>]*)?>/gi, "\n")
-    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, quoted: string) => {
-      const body = strip(quoted).trim().split("\n");
-      return `\n${body.map((line) => (line ? `> ${line}` : ">")).join("\n")}\n`;
+    .replace(/<\/t[dh]>/gi, " ")
+    .replace(/<\/?(div|p|ul|ol|h\d|pre|table|tr)(\s[^>]*)?>/gi, "\n");
+  // The innermost quotes first, so each level adds its own `> `.
+  for (let before = ""; before !== lines; ) {
+    before = lines;
+    lines = lines.replace(/<blockquote[^>]*>((?:(?!<blockquote)[\s\S])*?)<\/blockquote>/gi, (_, quoted: string) => {
+      const body = tidy(strip(quoted)).split("\n");
+      return `\n${body.map((line) => (line.trim() ? `&gt; ${line.trim()}` : "&gt;")).join("\n")}\n`;
     });
-  return strip(lines)
+  }
+  return decode(tidy(strip(lines)));
+}
+
+const tidy = (lines: string) =>
+  lines
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-}
 
 /** Plain text as editor content: escaped, one line per line. */
 export function fromText(text: string): string {
@@ -27,7 +35,7 @@ export function fromText(text: string): string {
 }
 
 function strip(html: string): string {
-  return decode(html.replace(/<[^>]*>/g, ""));
+  return html.replace(/<[^>]*>/g, "");
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
@@ -36,6 +44,6 @@ function decode(text: string): string {
   return text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name] ?? "");
 }
 
-function escape(text: string): string {
+export function escape(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

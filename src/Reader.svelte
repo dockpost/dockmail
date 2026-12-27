@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Dockpost, RenderedMessage } from "@dockpost/sdk";
+  import type { Dockpost, Recipients, RenderedMessage } from "@dockpost/sdk";
 
+  import Addressees from "./Addressees.svelte";
   import Attachments from "./Attachments.svelte";
   import { type MessageWindow, sender, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
@@ -10,6 +11,7 @@
   let { dockpost, message }: { dockpost: Dockpost; message: MessageWindow } = $props();
 
   let rendered: RenderedMessage | null = $state(null);
+  let recipients: Recipients | null = $state(null);
   let error: string | null = $state(null);
   const ref = $derived({ account: message.account, email: message.email });
 
@@ -31,13 +33,22 @@
     }
   }
 
+  /** Without an answer, such as offline, the header shows what the window was opened with. */
+  const loadRecipients = () =>
+    dockpost.mail
+      .recipients(ref)
+      .then((known) => (recipients = known))
+      .catch(() => {});
+
   void load();
+  void loadRecipients();
 </script>
 
 <article aria-label={t("message")}>
   <header>
     <h1>{message.subject || t("noSubject")}</h1>
     <p class="muted">{sender(message)} · {when(message.receivedAt)}</p>
+    <Addressees to={recipients?.to ?? message.to ?? []} cc={recipients?.cc} />
   </header>
   <Attachments {dockpost} {ref} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
