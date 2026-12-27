@@ -13,6 +13,11 @@ if (!target) throw new Error("missing #app element");
 const dockpost = await connect();
 lang.current = dockpost.language;
 dockpost.on("language", ({ language }) => (lang.current = language));
+// Select all works in text fields only: elsewhere it would mark the whole interface.
+addEventListener("keydown", (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "a") return;
+  if (!(event.target as Element).closest("input, textarea, [contenteditable]")) event.preventDefault();
+});
 if (isMessageWindow(dockpost.window)) mount(Reader, { target, props: { dockpost, message: dockpost.window } });
 else if (isComposeWindow(dockpost.window)) mount(ComposeWindow, { target, props: { dockpost, writing: dockpost.window } });
 else mount(App, { target, props: { dockpost } });

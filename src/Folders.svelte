@@ -6,6 +6,7 @@
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import Menu from "./Menu.svelte";
   import { ICON_NAMES, type IconName } from "./icons";
 
   let {
@@ -18,6 +19,8 @@
     oncompose,
     onsync,
     syncing,
+    accepts,
+    onmovehere,
   }: {
     dockpost: Dockpost;
     accounts: Account[];
@@ -28,6 +31,9 @@
     oncompose: () => void;
     onsync: () => void;
     syncing: boolean;
+    /** The account whose message is being dragged: its folders take the message. */
+    accepts: string | null;
+    onmovehere: (folder: Mailbox) => void;
   } = $props();
 
   let settings: Record<string, FolderSettings> = $state({});
@@ -37,29 +43,20 @@
   let error: string | null = $state(null);
   /** The folder whose context menu is open, and where. */
   let menu: { account: string; folder: Mailbox; x: number; y: number } | null = $state(null);
-  let menuElement: HTMLElement | undefined = $state();
-
-  $effect(() => {
-    if (menu) menuElement?.querySelector("button")?.focus();
-  });
+  /** The folder a dragged message is over. */
+  let over: string | null = $state(null);
 
   function openMenu(event: MouseEvent, account: string, folder: Mailbox) {
     event.preventDefault();
-    // Kept inside the view, which is as far as it can draw.
-    menu = { account, folder, x: Math.min(event.clientX, innerWidth - 200), y: Math.min(event.clientY, innerHeight - 130) };
+    document.getElementById(`f-${folder.id}`)?.focus();
+    menu = { account, folder, x: event.clientX, y: event.clientY };
   }
 
-  function closeMenu(refocus = false) {
-    const folder = menu?.folder.id;
-    menu = null;
-    if (refocus && folder) document.getElementById(`f-${folder}`)?.focus();
-  }
-
-  /** Runs a menu item, then closes the menu: the item reads its folder from the open menu. */
-  function pick(run: () => void) {
-    run();
-    closeMenu(true);
-  }
+  const menuItems = (account: string, folder: Mailbox) => [
+    { label: t("folders.open"), run: () => onopen(account, folder.id) },
+    { label: t("folders.markRead"), disabled: !folder.unread, run: () => onmarkread(account, folder.id) },
+    { label: t("folders.editAll"), run: () => toggleEditing(account) },
+  ];
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** Set for a moment when editing starts or ends: only then do folders slide in and out, not as they load. */
@@ -156,6 +153,7 @@
           style:--depth={depth}
           class:editing={isEditing}
           class:hidden={isEditing && hidden}
+          class:target={accepts === account.id && over === folder.id}
           draggable={isEditing ? "true" : undefined}
           transition:slide={{ duration: switching && !reduced ? 160 : 0 }}
           ondragstart={(e) => {
@@ -163,8 +161,17 @@
             dragging = folder.id;
             e.dataTransfer?.setData("text/plain", folder.id);
           }}
-          ondragover={(e) => isEditing && e.preventDefault()}
+          ondragover={(e) => {
+            if (accepts === account.id) over = folder.id;
+            if (isEditing || accepts === account.id) e.preventDefault();
+          }}
+          ondragleave={() => (over = null)}
           ondrop={(e) => {
+            over = null;
+            if (accepts === account.id) {
+              e.preventDefault();
+              onmovehere(folder);
+            }
             if (!isEditing) return;
             e.preventDefault();
             if (dragging && dragging !== folder.id) moveTo(account.id, dragging, folder.id);
@@ -238,32 +245,7 @@
 </nav>
 
 {#if menu}
-  {@const { account, folder } = menu}
-  <div class="backdrop" role="presentation" onpointerdown={() => closeMenu()} oncontextmenu={(e) => (e.preventDefault(), closeMenu())}></div>
-  <div
-    class="menu"
-    role="menu"
-    tabindex="-1"
-    aria-label={folder.name}
-    bind:this={menuElement}
-    style:left="{menu.x}px"
-    style:top="{menu.y}px"
-    onkeydown={(e) => {
-      if (e.key === "Escape" || e.key === "Tab") {
-        e.preventDefault();
-        closeMenu(true);
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const items = [...(menuElement?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-        const at = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-      }
-    }}
-  >
-    <button role="menuitem" onclick={() => pick(() => onopen(account, folder.id))}>{t("folders.open")}</button>
-    <button role="menuitem" disabled={!folder.unread} onclick={() => pick(() => onmarkread(account, folder.id))}>{t("folders.markRead")}</button>
-    <button role="menuitem" onclick={() => pick(() => toggleEditing(account))}>{t("folders.editAll")}</button>
-  </div>
+  <Menu label={menu.folder.name} x={menu.x} y={menu.y} items={menuItems(menu.account, menu.folder)} onclose={() => (menu = null)} />
 {/if}
 
 <style>
@@ -375,7 +357,8 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .folder:hover {
+  .folder:hover,
+  .target {
     background: var(--hover);
   }
   .folder.active {
@@ -467,32 +450,6 @@
   .error {
     color: #c2362f;
     margin: 8px;
-  }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-  }
-  .menu {
-    position: fixed;
-    z-index: 11;
-    min-width: 180px;
-    display: flex;
-    flex-direction: column;
-    padding: 4px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-  }
-  .menu button {
-    padding: 6px 10px;
-    color: var(--ink);
-  }
-  .menu button:hover:not(:disabled),
-  .menu button:focus-visible {
-    background: var(--hover);
-    outline: none;
   }
   .muted {
     color: var(--muted);

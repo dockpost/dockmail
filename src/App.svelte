@@ -10,18 +10,23 @@
     Mailbox,
     OutgoingMessage,
     QueuedMessage,
+    Recipients,
     RenderedMessage,
     Dockpost,
   } from "@dockpost/sdk";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
 
-  import { hue, initials } from "./addresses";
+  import Addressees from "./Addressees.svelte";
+  import { formatRecipients, hue, initials } from "./addresses";
+  import { answerTo, prefixed, quote } from "./answer";
   import Attachments from "./Attachments.svelte";
   import Compose from "./Compose.svelte";
   import Folders from "./Folders.svelte";
-  import { type ComposeWindow, isComposeWindow, type MessageWindow, sender, when } from "./format";
+  import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
+  import Icon from "./Icon.svelte";
+  import Menu, { type MenuItem } from "./Menu.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
 
@@ -31,18 +36,28 @@
   let emails: Email[] = $state([]);
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
+  /** Whom the open message went to; null until the server said so, or if it cannot. */
+  let recipients: Recipients | null = $state(null);
   let error: string | null = $state(null);
   let loadError: string | null = $state(null);
   let focus = $state(false);
   let drafts: Draft[] = $state([]);
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
-  let composing: { account: string; draft?: string; message: OutgoingMessage } | null = $state(null);
+  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: EmailRef } | null = $state(null);
   let composer: Compose | undefined = $state();
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** The accounts a sync the user asked for still waits on. */
   let syncing: string[] = $state([]);
+
+  let menu: { kind: "more" | "move"; x: number; y: number } | null = $state(null);
+  /** The message whose removal for good the user is asked about. */
+  let removing: Email | null = $state(null);
+  /** The message being dragged onto a folder. */
+  let dragged: Email | null = $state(null);
+  /** In a narrow view, the folders lie over the list while this is set. */
+  let foldersOpen = $state(true);
 
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -59,7 +74,9 @@
 
   // A toast sits where the compose form has its Send button: a message being written closes it.
   $effect(() => {
-    if (composing) toast = null;
+    if (!composing) return;
+    toast = null;
+    foldersOpen = false;
   });
 
   /** Moves the message being written into a window of its own. */
@@ -92,8 +109,10 @@
 
   async function openFolder(account: string, mailbox: string) {
     open = { account, mailbox };
+    foldersOpen = false;
     reading = null;
     message = null;
+    recipients = null;
     await load();
   }
 
@@ -104,9 +123,15 @@
     if (email && composing && !(await composer?.close())) return;
     reading = email;
     message = null;
+    recipients = null;
     const ref = email && refOf(email);
     if (!email || !ref) return;
     document.getElementById(`m-${email.id}`)?.scrollIntoView({ block: "nearest" });
+    // Without an answer, such as offline, the header shows what the list knows.
+    dockpost.mail
+      .recipients(ref)
+      .then((known) => reading?.id === email.id && (recipients = known))
+      .catch(() => {});
     try {
       if (!email.flags.seen) setFlags(email, { seen: true }).catch((e) => (error = errorMessage(e)));
       const rendered = await dockpost.mail.message(ref);
@@ -145,8 +170,8 @@
   /** Opens the message in a window of its own. */
   function openWindow(email: Email | null) {
     if (!email || !open) return;
-    const { subject, from, receivedAt } = email;
-    const data: MessageWindow = { account: open.account, email: email.id, subject, from: $state.snapshot(from), receivedAt };
+    const { subject, from, to, receivedAt } = $state.snapshot(email);
+    const data: MessageWindow = { account: open.account, email: email.id, subject, from, to, receivedAt };
     dockpost.shell.openWindow(subject || t("noSubject"), data).catch((e) => (error = errorMessage(e)));
   }
 
@@ -218,25 +243,28 @@
     toastTimer = setTimeout(() => (toast = null), 6000);
   }
 
-  async function archive() {
-    const email = reading;
-    const ref = email && refOf(email);
-    if (!email || !ref || !open) return;
-    const target = folders[open.account]?.find((f) => f.role === "archive");
-    if (!target) {
-      error = t("archive.none");
-      return;
-    }
-    if (email.mailboxes.includes(target.id)) return;
-    const before = email.mailboxes;
-    const from = open.mailbox;
+  const folderOf = (wanted: Mailbox["role"]) => (open ? folders[open.account]?.find((f) => f.role === wanted) : undefined);
+
+  /** Takes a message out of the list; if it was open, the next one opens. */
+  function takeOut(email: Email) {
     const index = emails.findIndex((e) => e.id === email.id);
     emails = emails.filter((e) => e.id !== email.id);
-    void read(emails[index] ?? emails[index - 1] ?? null);
+    if (reading?.id === email.id) void read(emails[index] ?? emails[index - 1] ?? null);
+  }
+
+  /** Moves a message out of the open folder into `target`, with Undo. */
+  async function moveTo(target: Mailbox, done: string, email = reading) {
+    const ref = email && refOf(email);
+    if (!email || !ref || !open || target.id === open.mailbox) return;
+    const before = $state.snapshot(email.mailboxes);
+    const from = open.mailbox;
+    // Trash and junk hold a message alone: it leaves its other folders too.
+    const kept = target.role === "trash" || target.role === "junk" ? [] : before.filter((m) => m !== from && m !== target.id);
+    takeOut(email);
     try {
-      await dockpost.mail.update({ ...ref, mailboxes: [...before.filter((m) => m !== from), target.id] });
+      await dockpost.mail.update({ ...ref, mailboxes: [...kept, target.id] });
       await refreshCounts(ref.account);
-      notify(t("toast.archived"), async () => {
+      notify(done, async () => {
         await dockpost.mail.update({ ...ref, mailboxes: before });
         await load();
         await read(emails.find((e) => e.id === email.id) ?? null);
@@ -245,6 +273,77 @@
       error = errorMessage(e);
       await load();
     }
+  }
+
+  const movedTo = (target: Mailbox) => t("toast.moved", { name: target.name });
+
+  function archive() {
+    const target = folderOf("archive");
+    if (reading && !target) error = t("archive.none");
+    else if (target) return moveTo(target, t("toast.archived"));
+  }
+
+  /** Moves the message to the trash; one already there is removed for good, after asking. */
+  function trash() {
+    if (!reading) return;
+    if (role() === "trash") {
+      removing = reading;
+      return;
+    }
+    const target = folderOf("trash");
+    if (!target) error = t("trash.none");
+    else return moveTo(target, t("toast.trashed"));
+  }
+
+  async function removeForGood() {
+    const email = removing;
+    const ref = email && refOf(email);
+    removing = null;
+    if (!email || !ref) return;
+    takeOut(email);
+    try {
+      await dockpost.mail.remove(ref);
+      notify(t("toast.removed"));
+      await refreshCounts(ref.account);
+    } catch (e) {
+      error = errorMessage(e);
+      await load();
+    }
+  }
+
+  /** Moves the message to the junk folder, or from there back to the Inbox. */
+  function junk() {
+    if (!reading) return;
+    const target = folderOf(role() === "junk" ? "inbox" : "junk");
+    if (!target) error = t("junk.none");
+    else return moveTo(target, movedTo(target));
+  }
+
+  function openMenu(kind: "more" | "move") {
+    const at = document.getElementById("more")?.getBoundingClientRect();
+    if (reading && at) menu = { kind, x: at.left, y: at.bottom + 4 };
+  }
+
+  function menuItems(kind: "more" | "move"): MenuItem[] {
+    if (!reading || !open) return [];
+    if (kind === "move") {
+      const { mailbox } = open;
+      // ponytail: the server's order, flat; the user's own arrangement lives in Folders.svelte.
+      return [...(folders[open.account] ?? [])]
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+        .filter((f) => f.id !== mailbox && f.role !== "drafts" && f.role !== "sent")
+        .map((f) => ({ label: f.name, run: () => moveTo(f, movedTo(f)) }));
+    }
+    const item = (label: string, id: string) => ({ label: t(label), shortcut: actions[id]!.key, run: actions[id]!.run });
+    return [
+      item("message.move", "move"),
+      item(role() === "junk" ? "message.notJunk" : "message.junk", "junk"),
+      item(reading.flags.seen ? "message.markUnread" : "message.markRead", "toggle-read"),
+      item(reading.flags.flagged ? "message.unflag" : "message.flag", "toggle-flag"),
+      ...offered.map((action) => ({ label: action.title, run: () => handOver(action) })),
+      item("message.window", "window"),
+      item(focus ? "message.exitFocus" : "message.focus", "focus"),
+    ];
   }
 
   async function undo() {
@@ -259,18 +358,57 @@
   }
 
   const role = () => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.role : null);
+  const title = $derived.by(() => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.name : null) ?? t("folders"));
   const localDraftIds = $derived(new Set(drafts.map((d) => d.remoteId)));
   const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
 
-  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, draft?: string) {
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, draft?: string, forwarding?: EmailRef) {
     const account = open?.account ?? accounts[0]?.id;
-    if (account) composing = { account, draft, message };
+    if (account) composing = { account, draft, message, forwarding };
   }
 
-  function reply() {
-    if (!reading) return;
-    const subject = /^re:/i.test(reading.subject) ? reading.subject : `Re: ${reading.subject}`;
-    compose({ to: reading.from, subject, text: "", replyToEmail: reading.id });
+  /** The address the open account writes from, which is its name. */
+  const me = $derived(accounts.find((a) => a.id === open?.account)?.name ?? "");
+  const everyone = $derived(reading ? answerTo(reading, recipients, me, true) : null);
+  const several = $derived(everyone !== null && everyone.to.length + everyone.cc.length > 1);
+
+  /** Opens an answer to the open message, or the message to forward, with the original below. */
+  async function answer(kind: "reply" | "all" | "forward") {
+    const email = reading;
+    const ref = email && refOf(email);
+    if (!email || !ref || composing) return;
+    let known = recipients;
+    let content = null;
+    try {
+      if (kind !== "reply") known ??= await dockpost.mail.recipients(ref);
+      if (kind === "all" && !known) {
+        error = t("message.replyAllUnknown");
+        return;
+      }
+      content = await dockpost.mail.content(ref);
+      if (!content) error = t("message.gone");
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    // An answer can do without the original, a forwarded message cannot.
+    if ((!content && kind !== "reply") || composing || reading?.id !== email.id) return;
+    const date = when(email.receivedAt);
+    if (kind === "forward") {
+      const intro = [
+        t("forward.intro"),
+        t("forward.from", { from: formatRecipients(email.from) }),
+        t("forward.date", { when: date }),
+        t("forward.subject", { subject: email.subject }),
+        t("forward.to", { to: formatRecipients(known?.to ?? email.to) }),
+        ...(known?.cc.length ? [t("forward.cc", { cc: formatRecipients(known.cc) })] : []),
+      ];
+      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, undefined, ref);
+      return;
+    }
+    const intro = [t("reply.intro", { when: date, sender: sender(email) })];
+    const html = quote(intro, content) || null;
+    const subject = prefixed(email.subject, "Re:", /^(re|aw):/i);
+    compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", html, replyToEmail: email.id });
   }
 
   function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) {
@@ -295,23 +433,30 @@
   const actions: Record<string, { key: string; run: () => unknown }> = {
     compose: { key: "C", run: () => compose() },
     sync: { key: "G", run: syncNow },
-    reply: { key: "R", run: reply },
+    reply: { key: "R", run: () => answer("reply") },
+    "reply-all": { key: "A", run: () => answer("all") },
+    forward: { key: "L", run: () => answer("forward") },
     window: { key: "O", run: () => openWindow(reading) },
     next: { key: "J", run: () => step(1) },
     previous: { key: "K", run: () => step(-1) },
     archive: { key: "E", run: archive },
+    delete: { key: "Delete", run: trash },
+    move: { key: "V", run: () => openMenu("move") },
+    junk: { key: "!", run: junk },
+    more: { key: "M", run: () => openMenu("more") },
     undo: { key: "Z", run: undo },
     "toggle-read": { key: "U", run: () => toggle("seen") },
     "toggle-flag": { key: "S", run: () => toggle("flagged") },
     focus: { key: "F", run: () => (focus = !focus) },
   };
-  const keys: Record<string, string> = { ArrowDown: "next", ArrowUp: "previous" };
+  const keys: Record<string, string> = { ArrowDown: "next", ArrowUp: "previous", Delete: "delete", Backspace: "delete" };
   for (const [id, action] of Object.entries(actions)) keys[action.key.toLowerCase()] = id;
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.ctrlKey || event.metaKey || event.altKey || composing) return;
-    if (event.key === "Escape" && focus) {
+    if (event.ctrlKey || event.metaKey || event.altKey || composing || menu || removing) return;
+    if (event.key === "Escape") {
       focus = false;
+      if (open) foldersOpen = false;
       return;
     }
     const id = keys[event.key];
@@ -351,6 +496,7 @@
       }
       void load();
     });
+    const offProgress = dockpost.on("mail.progress", () => void load());
     const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
     // A search result: its folder, with the message open, even if the list's first page lacks it.
     const offShow = dockpost.on("show", async (data) => {
@@ -370,6 +516,7 @@
       offWindow();
       offShow();
       offSync();
+      offProgress();
       offCommand();
       offLanguage();
     };
@@ -379,10 +526,33 @@
 
 <svelte:window {onkeydown} />
 
-<div class="panes" class:focus>
-  <Folders {dockpost} {accounts} {folders} {open} onopen={openFolder} onmarkread={markFolderRead} oncompose={() => compose()} onsync={syncNow} syncing={syncing.length > 0} />
+<div class="panes" class:focus class:folders-open={foldersOpen} class:reading={composing || reading}>
+  <button class="shade" aria-label={t("folders.close")} onclick={() => (foldersOpen = false)}></button>
+  <Folders
+    {dockpost}
+    {accounts}
+    {folders}
+    {open}
+    onopen={openFolder}
+    onmarkread={markFolderRead}
+    oncompose={() => compose()}
+    onsync={syncNow}
+    syncing={syncing.length > 0}
+    accepts={dragged && open ? open.account : null}
+    onmovehere={(folder) => {
+      const email = dragged;
+      // The list entry goes away with the move, and with it its `dragend`.
+      dragged = null;
+      if (email) void moveTo(folder, movedTo(folder), email);
+    }}
+  />
 
   <section class="list" aria-label={t("list")}>
+    <div class="bar">
+      <Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button>
+      <Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button>
+    </div>
+    {#if accounts.some((a) => a.firstSync)}<p class="muted" role="status">{t("list.firstSync")}</p>{/if}
     {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
     {#if error}
       <p class="error" role="alert">
@@ -410,7 +580,7 @@
             <button onclick={() => compose(draft.message, draft.id)}>
               <span class="row">
                 <span class="from">
-                  {t("drafts.to", { names: draft.message.to.map((r) => r.name || r.email).join(", ") || t("drafts.nobody") })}
+                  {t("drafts.to", { names: names(draft.message.to) || t("drafts.nobody") })}
                 </span>
                 <time>{draft.saved ? "" : t("drafts.notSaved")}</time>
               </span>
@@ -424,12 +594,22 @@
     {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
     <ul>
       {#each listed as email (email.id)}
-        <li id="m-{email.id}" out:slide={{ duration: motion ? 180 : 0 }}>
+        {@const person = role() === "sent" ? email.to[0] : email.from[0]}
+        <li
+          id="m-{email.id}"
+          draggable="true"
+          ondragstart={(e) => {
+            dragged = email;
+            e.dataTransfer?.setData("text/plain", email.subject);
+          }}
+          ondragend={() => (dragged = null)}
+          out:slide={{ duration: motion ? 180 : 0 }}
+        >
           <button class:active={reading?.id === email.id} class:unread={!email.flags.seen} onclick={() => read(email)} ondblclick={() => openWindow(email)}>
-            <span class="avatar" style:--hue={hue(email.from[0]?.email ?? "")} aria-hidden="true">{initials(email.from[0])}</span>
+            <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true">{initials(person)}</span>
             <span class="text">
               <span class="row">
-                <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{sender(email)}</span>
+                <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : sender(email)}</span>
                 <span class="meta">
                   {#if !email.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
                   <time>{when(email.receivedAt)}</time>
@@ -453,6 +633,7 @@
           account={composing.account}
           draft={composing.draft}
           message={composing.message}
+          forwarding={composing.forwarding}
           onclose={composed}
           move={detach}
         />
@@ -462,20 +643,17 @@
         <div>
           <h1>{reading.subject || t("noSubject")}</h1>
           <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
+          <Addressees to={recipients?.to ?? reading.to} cc={recipients?.cc} />
         </div>
         <div class="tools">
-          <Button variant="quiet" onclick={reply} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
+          <span class="back"><Button variant="quiet" onclick={() => read(null)} aria-label={t("message.back")} title={t("message.back")}><Icon name="back" /></Button></span>
+          <Button variant="quiet" onclick={() => answer("reply")} title="{t('message.reply')} (R)">{t("message.reply")}</Button>
+          <Button variant="quiet" onclick={() => answer("all")} disabled={!several} title="{t('message.replyAll')} (A)">{t("message.replyAll")}</Button>
+          <Button variant="quiet" onclick={() => answer("forward")} title="{t('message.forward')} (L)">{t("message.forward")}</Button>
           <Button variant="quiet" onclick={archive} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
-          <Button variant="quiet" onclick={() => toggle("seen")} title="{t('command.toggle-read')} (U)">
-            {t(reading.flags.seen ? "message.markUnread" : "message.markRead")}
-          </Button>
-          <Button variant="quiet" onclick={() => openWindow(reading)} title="{t('message.window')} (O)">{t("message.window")}</Button>
-          {#each offered as action (action.addon + "/" + action.id)}
-            <Button variant="quiet" onclick={() => handOver(action)}>{action.title}</Button>
-          {/each}
-          <Button variant="quiet" onclick={() => (focus = !focus)} title="{t('message.focus')} (F)">
-            {t(focus ? "message.exitFocus" : "message.focus")}
-          </Button>
+          <Button variant="quiet" onclick={trash} title="{t('message.delete')} (Delete)">{t("message.delete")}</Button>
+          <Button variant="quiet" id="more" onclick={() => openMenu("more")} aria-haspopup="menu" title="{t('command.more')} (M)">{t("message.more")}</Button>
+          {#if focus}<Button variant="quiet" onclick={() => (focus = false)} title="{t('message.exitFocus')} (F)">{t("message.exitFocus")}</Button>{/if}
         </div>
       </header>
       {@const ref = refOf(reading)}
@@ -497,6 +675,23 @@
     {/if}
   </article>
 </div>
+
+{#if menu}
+  {#key menu.kind}
+    <Menu label={t(menu.kind === "move" ? "message.moveTo" : "message.more")} x={menu.x} y={menu.y} items={menuItems(menu.kind)} onclose={() => (menu = null)} />
+  {/key}
+{/if}
+
+{#if removing}
+  <dialog aria-labelledby="remove-title" {@attach (dialog: HTMLDialogElement) => dialog.showModal()} onclose={() => (removing = null)}>
+    <h2 id="remove-title">{t("remove.title")}</h2>
+    <p>{t("remove.text", { subject: removing.subject || t("noSubject") })}</p>
+    <div class="answers">
+      <Button onclick={() => (removing = null)}>{t("remove.cancel")}</Button>
+      <Button variant="primary" onclick={removeForGood}>{t("remove.confirm")}</Button>
+    </div>
+  </dialog>
+{/if}
 
 {#if toast}
   <Toast>
@@ -629,6 +824,82 @@
   .focus .list {
     display: none;
   }
+  .shade,
+  .bar,
+  .back {
+    display: none;
+  }
+  .bar :global(button),
+  .back :global(button) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  /* Too narrow for three columns: the folders lie over the list when asked for. */
+  @media (max-width: 959px) {
+    .bar {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    .panes :global(nav) {
+      display: none;
+    }
+    .folders-open :global(nav) {
+      display: block;
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 9;
+      max-width: calc(100vw - 48px);
+      box-shadow: var(--shadow);
+    }
+    .folders-open .shade {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      border: 0;
+      background: rgb(0 0 0 / 0.25);
+    }
+  }
+  /* Too narrow for two: either the list or the message. */
+  @media (max-width: 719px) {
+    .panes:not(.reading) article,
+    .reading .list {
+      display: none;
+    }
+    .list {
+      width: 100%;
+      border-right: 0;
+    }
+    .back {
+      display: block;
+    }
+  }
+  dialog {
+    max-width: 420px;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    overflow-wrap: anywhere;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.25);
+  }
+  h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .answers {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
   .flag {
     color: var(--accent);
     margin-right: 4px;
@@ -637,7 +908,7 @@
     margin: 0 0 4px;
     font-size: 17px;
   }
-  header p {
+  header .muted {
     margin: 0;
   }
   .outbox {
