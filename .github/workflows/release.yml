@@ -35,7 +35,7 @@ jobs:
 
       - name: Install dockpost-package
         # mail.store 1.4 arrived after Dockpost v0.5.0: the packer from the commit that brought it.
-        run: cargo install --locked --git https://github.com/dockpost/dockpost --rev a1aec9c02790cbb267452f28207963b2fb58a656 dockpost-package
+        run: cargo install --locked --git https://github.com/dockpost/dockpost --rev 86b6976c840f5522b3edbe156d612b9e2279d234 dockpost-package
 
       - name: Pack and sign
         env:
