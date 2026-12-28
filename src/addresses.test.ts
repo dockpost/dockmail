@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatRecipients, hue, initials, parseRecipients } from "./addresses";
+import { complete, formatRecipients, hue, initials, parseRecipients, typed } from "./addresses";
 
 describe("recipients", () => {
   it("reads plain and named addresses and flags the rest", () => {
@@ -16,6 +16,25 @@ describe("recipients", () => {
   it("writes them back the way they are typed", () => {
     const { recipients } = parseRecipients("Joe <joe@example.com>, jane@example.com");
     expect(formatRecipients(recipients)).toBe("Joe <joe@example.com>, jane@example.com");
+  });
+
+  it("keep a comma in a name", () => {
+    const people = [{ name: "Doe, Jane", email: "jane@example.com" }, { name: 'Joe "B"', email: "joe@example.com" }];
+    const written = formatRecipients(people);
+    expect(written).toBe(`"Doe, Jane" <jane@example.com>, "Joe 'B'" <joe@example.com>`);
+    expect(parseRecipients(written).recipients.map((r) => r.name)).toEqual(["Doe, Jane", "Joe 'B'"]);
+  });
+
+  it("complete the address being typed and leave the ones before it", () => {
+    const completed = (input: string) => {
+      const { from, text } = complete(input, { name: "Jo", email: "jo@example.com" });
+      return input.slice(0, from) + text;
+    };
+    expect(completed("jo")).toBe("Jo <jo@example.com>, ");
+    expect(completed('"Doe, Jane" <jane@example.com>, jo')).toBe('"Doe, Jane" <jane@example.com>, Jo <jo@example.com>, ');
+    expect(completed("jo@example.org, jo")).toBe("jo@example.org, Jo <jo@example.com>, ");
+    expect(typed("jane@example.com, ").words).toBe("");
+    expect(typed("a@example.com, jo@example.co")).toEqual({ words: "jo@example.co", whole: true });
   });
 });
 

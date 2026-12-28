@@ -184,5 +184,15 @@
   "unsubscribe.mail": "Das schreibt eine Nachricht an {target}, die du dann sendest.",
   "unsubscribe.web.confirm": "Seite öffnen",
   "unsubscribe.mail.confirm": "Nachricht schreiben",
-  "error.http-status": "Der Server hat mit einem Fehler geantwortet ({status})"
+  "error.http-status": "Der Server hat mit einem Fehler geantwortet ({status})",
+  "compose.pasteFile": "Um eine Datei anzuhängen, zieh sie auf die Nachricht oder nimm „Dateien anhängen“.",
+  "later.planned": "Diese Nachricht sollte {when} rausgehen. Plane sie neu ein, sonst bleibt sie ein Entwurf.",
+  "toast.unplanned": "Entwurf gespeichert. Er ist nicht mehr eingeplant.",
+  "toast.several": "{count} Nachrichten · {done}",
+  "list.picked.one": "{count} Nachricht ausgewählt",
+  "list.picked.other": "{count} Nachrichten ausgewählt",
+  "list.pick": "Auswählen",
+  "list.pickNone": "Aufheben",
+  "remove.titleSeveral": "{count} Nachrichten endgültig löschen?",
+  "remove.textSeveral": "Sie werden aus dem Papierkorb und vom Server entfernt. Das lässt sich nicht rückgängig machen."
 }

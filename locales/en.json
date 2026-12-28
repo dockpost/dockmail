@@ -184,5 +184,15 @@
   "unsubscribe.mail": "This writes a message to {target} for you to send.",
   "unsubscribe.web.confirm": "Open the page",
   "unsubscribe.mail.confirm": "Write the message",
-  "error.http-status": "The server answered with an error ({status})"
+  "error.http-status": "The server answered with an error ({status})",
+  "compose.pasteFile": "To attach a file, drop it on the message or use “Attach files”.",
+  "later.planned": "This message was going to be sent {when}. Schedule it again, or it stays a draft.",
+  "toast.unplanned": "Draft saved. It is no longer scheduled.",
+  "toast.several": "{count} messages · {done}",
+  "list.picked.one": "{count} message selected",
+  "list.picked.other": "{count} messages selected",
+  "list.pick": "Select",
+  "list.pickNone": "Clear",
+  "remove.titleSeveral": "Delete {count} messages for good?",
+  "remove.textSeveral": "They are removed from the trash and from the server. This cannot be undone."
 }

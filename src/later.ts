@@ -28,9 +28,21 @@ export interface Held {
   sendAt?: string;
 }
 
+/** A time as the date and time fields hold it. */
+export function fields(at: Date): { date: string; time: string } {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`,
+    time: `${two(at.getHours())}:${two(at.getMinutes())}`,
+  };
+}
+
 /** Turns a message held back into a draft again. Fails if it is out already. */
-export async function takeBack(dockpost: Dockpost, { account, id }: Held): Promise<{ account: string; draft: string; message: OutgoingMessage }> {
+export async function takeBack(
+  dockpost: Dockpost,
+  { account, id, sendAt }: Held,
+): Promise<{ account: string; draft: string; message: OutgoingMessage; sendAt?: string }> {
   const { id: draft } = await dockpost.mail.editSend({ account, id });
   const found = (await dockpost.mail.drafts(account)).find((d) => d.id === draft);
-  return { account, draft, message: found?.message ?? { to: [], subject: "", text: "" } };
+  return { account, draft, sendAt, message: found?.message ?? { to: [], subject: "", text: "" } };
 }

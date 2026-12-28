@@ -4,6 +4,9 @@ import { lang, t } from "./i18n.svelte";
 
 export const sender = (email: { from: Recipient[] }) => email.from[0]?.name || email.from[0]?.email || t("noSender");
 
+/** The address behind a sender's name, which anyone can choose; empty if the name is missing. */
+export const senderAddress = (email: { from: Recipient[] }) => (email.from[0]?.name ? email.from[0].email : "");
+
 export const when = (iso: string) => new Date(iso).toLocaleString(lang.current, { dateStyle: "short", timeStyle: "short" });
 
 export const time = (at: Date) => at.toLocaleTimeString(lang.current, { timeStyle: "short" });
@@ -27,6 +30,8 @@ export interface ComposeWindow {
   account: string;
   draft?: string;
   message: OutgoingMessage;
+  /** The time it was planned to go out at, until the user plans it again. */
+  sendAt?: string;
 }
 
 export function isComposeWindow(data: unknown): data is ComposeWindow {

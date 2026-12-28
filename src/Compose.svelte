@@ -1,14 +1,15 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Account, DraftFile, EmailRef, OutgoingMessage, Dockpost } from "@dockpost/sdk";
+  import { type Account, bringsFiles, type DraftFile, type EmailRef, type OutgoingMessage, type Dockpost } from "@dockpost/sdk";
   import { onMount, tick } from "svelte";
 
+  import AddressInput from "./AddressInput.svelte";
   import { formatRecipients, parseRecipients } from "./addresses";
   import { fromText, toText } from "./richtext";
-  import { type ComposeWindow, fileSize, time } from "./format";
+  import { type ComposeWindow, fileSize, time, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { type Held, suggestions, UNDO_MS } from "./later";
+  import { fields, type Held, suggestions, UNDO_MS } from "./later";
 
   let {
     dockpost,
@@ -16,6 +17,8 @@
     draft = $bindable(),
     message,
     forwarding,
+    planned,
+    unsigned = false,
     onclose,
     move,
   }: {
@@ -25,8 +28,12 @@
     message: OutgoingMessage;
     /** The email being forwarded, whose attachments go along. */
     forwarding?: EmailRef;
+    /** The time the message was planned for before it was taken back to be edited. */
+    planned?: string;
+    /** Leaves out the signature, such as in a message to a machine. */
+    unsigned?: boolean;
     /** `held` is the message on its way, which can still be taken back. */
-    onclose: (result: { held?: Held; discarded?: boolean }) => void;
+    onclose: (result: { held?: Held; discarded?: boolean; unplanned?: boolean }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
@@ -36,9 +43,13 @@
   let from = $state(account);
   let accounts: Account[] = $state([]);
   onMount(() => {
+    const fresh = !draft && !unsigned;
     dockpost.mail
       .accounts()
-      .then((list) => (accounts = list))
+      .then((list) => {
+        accounts = list;
+        if (fresh) sign();
+      })
       .catch((e) => (error = errorMessage(e)));
     if (draft) {
       dockpost.mail
@@ -51,7 +62,29 @@
     // Not `autofocus`: Svelte skips it while the button that opened the form has the focus.
     (to ? editor : toInput)?.focus();
     if (forwarding) taking = takeFiles(forwarding);
+    // On Linux the files dropped on the window wait in the core.
+    return dockpost.on("filesDropped", () => {
+      dropping = false;
+      if (!busy) void attach("drop");
+    });
   });
+
+  /** The signature in the text, as long as the user keeps it as it was put there. */
+  let signed: { element: HTMLElement; text: string } | undefined;
+
+  /** Puts the sender's signature below the empty line at the start, above a quote; switching the sender swaps it. */
+  function sign() {
+    if (!editor || (signed && (!editor.contains(signed.element) || signed.element.innerText.trim() !== signed.text.trim()))) return;
+    const text = accounts.find((a) => a.id === from)?.signature ?? "";
+    const element = signed?.element ?? document.createElement("div");
+    element.innerHTML = fromText(text);
+    if (!signed && text) {
+      const line = () => Object.assign(document.createElement("div"), { innerHTML: "<br>" });
+      if (!editor.firstChild) editor.append(line());
+      editor.firstChild!.after(line(), element);
+    }
+    if (signed || text) signed = { element, text };
+  }
 
   /** Settles once a forwarded email's attachments are in the draft. */
   let taking: Promise<void> | undefined;
@@ -136,7 +169,8 @@
   let error: string | null = $state(null);
   let busy = $state(false);
   /** The time to send at, while the user chooses one. */
-  let later: { date: string; time: string } | null = $state(null);
+  // svelte-ignore state_referenced_locally
+  let later: { date: string; time: string } | null = $state(planned ? fields(new Date(planned)) : null);
   /** Files are being dragged over the form. */
   let dropping = $state(false);
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
@@ -173,7 +207,7 @@
   }
 
   /** Adds files to the message, which must be a draft to hold them: dropped ones, or ones the user chooses. */
-  async function attach(source: "dialog" | File[]) {
+  async function attach(source: "dialog" | "drop" | File[]) {
     busy = true;
     error = null;
     try {
@@ -186,10 +220,8 @@
     }
   }
 
-  const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
-
   function dragover(event: DragEvent) {
-    if (!holdsFiles(event)) return;
+    if (!bringsFiles(event)) return;
     event.preventDefault();
     dropping = !busy;
     // `dragleave` also fires between the form's own elements; `dragover` repeats while the files are here.
@@ -198,11 +230,22 @@
   }
 
   function drop(event: DragEvent) {
-    if (!holdsFiles(event)) return;
+    if (!bringsFiles(event)) return;
     event.preventDefault();
     dropping = false;
     const dropped = [...(event.dataTransfer?.files ?? [])];
     if (dropped.length && !busy) void attach(dropped);
+  }
+
+  /** A pasted file is attached; where the webview has only its address, nothing is pasted. */
+  function paste(event: ClipboardEvent) {
+    // Office apps add a picture of what was copied as text.
+    const pasted = event.clipboardData?.types.includes("text/html") ? [] : [...(event.clipboardData?.files ?? [])];
+    const text = event.clipboardData?.getData("text/uri-list") || event.clipboardData?.getData("text/plain") || "";
+    if (!pasted.length && !text.startsWith("file://")) return;
+    event.preventDefault();
+    if (!pasted.length) error = t("compose.pasteFile");
+    else if (!busy) void attach(pasted);
   }
 
   async function detach(file: DraftFile) {
@@ -214,9 +257,7 @@
   }
 
   function chooseTime() {
-    const { at } = suggestions().find((s) => s.id === "tomorrow")!;
-    const two = (n: number) => String(n).padStart(2, "0");
-    later = later ? null : { date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: "08:00" };
+    later = later ? null : fields(suggestions().find((s) => s.id === "tomorrow")!.at);
   }
 
   function schedule() {
@@ -256,7 +297,7 @@
     await taking;
     try {
       await save();
-      onclose({});
+      onclose({ unplanned: Boolean(planned) });
       return true;
     } catch (e) {
       error = errorMessage(e);
@@ -269,7 +310,7 @@
     busy = true;
     try {
       await save();
-      await move.to({ kind: "compose", account: from, draft, message: current().message });
+      await move.to({ kind: "compose", account: from, draft, message: current().message, sendAt: planned });
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -298,6 +339,7 @@
     error = null;
     from = next;
     draft = undefined;
+    if (signed) sign();
     try {
       await save();
       if (before.draft) {
@@ -308,6 +350,7 @@
           const refused = draft!;
           from = before.account;
           draft = before.draft;
+          if (signed) sign();
           error = errorMessage(e);
           await dockpost.mail.discardDraft({ account: next, draft: refused });
           return;
@@ -328,6 +371,10 @@
     } else if (event.key === "Escape") {
       event.preventDefault();
       void close();
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase())) {
+      // WebKitGTK has no keys for these.
+      event.preventDefault();
+      document.execCommand(event.key.toLowerCase() === "y" || event.shiftKey ? "redo" : "undo");
     }
   }
 </script>
@@ -344,10 +391,10 @@
     <span>{t("compose.to")}</span>
     <!-- Before the field, though shown after it: Tab goes from the address to the subject. -->
     {#if !showCc}<button type="button" class="link cc" onclick={addCc}>{t("compose.cc")}</button>{/if}
-    <input id="compose-to" bind:this={toInput} bind:value={to} oninput={changed} autocomplete="off" />
+    <AddressInput {dockpost} id="compose-to" label={t("compose.to")} bind:input={toInput} bind:value={to} oninput={changed} />
   </label>
   {#if showCc}
-    <label><span>{t("compose.cc")}</span><input bind:this={ccInput} bind:value={cc} oninput={changed} autocomplete="off" /></label>
+    <label for="compose-cc"><span>{t("compose.cc")}</span><AddressInput {dockpost} id="compose-cc" label={t("compose.cc")} bind:input={ccInput} bind:value={cc} oninput={changed} /></label>
   {/if}
   <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
   <div class="toolbar" role="toolbar" aria-label={t("format")}>
@@ -360,7 +407,7 @@
     {/if}
     <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
-  <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed}></div>
+  <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
   {#if files.length}
     <ul aria-label={t("attachments")}>
       {#each files as file (file.id)}
@@ -377,6 +424,7 @@
   {#if later}
     <div class="later" role="group" aria-labelledby="later-title">
       <strong id="later-title">{t("later")}</strong>
+      {#if planned}<p>{t("later.planned", { when: when(planned) })}</p>{/if}
       {#each suggestions() as s (s.id)}
         <Button type="button" disabled={busy} onclick={() => send(s.at)}>{t(`later.${s.id}`, { time: time(s.at) })}</Button>
       {/each}

@@ -4,7 +4,7 @@
 
   import Addressees from "./Addressees.svelte";
   import Attachments from "./Attachments.svelte";
-  import { type MessageWindow, sender, when } from "./format";
+  import { type MessageWindow, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
 
   /** One message, alone in a window of its own. */
@@ -47,7 +47,7 @@
 <article aria-label={t("message")}>
   <header>
     <h1>{message.subject || t("noSubject")}</h1>
-    <p class="muted">{sender(message)} · {when(message.receivedAt)}</p>
+    <p class="muted">{sender(message)}{senderAddress(message) && ` <${senderAddress(message)}>`} · {when(message.receivedAt)}</p>
     <Addressees to={recipients?.to ?? message.to ?? []} cc={recipients?.cc} />
   </header>
   <Attachments {dockpost} {ref} />

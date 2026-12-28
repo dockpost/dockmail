@@ -14,7 +14,7 @@
   let error: string | null = $state(null);
 
   // svelte-ignore state_referenced_locally
-  let current: Pick<ComposeWindow, "account" | "draft" | "message"> = $state(writing);
+  let current: Pick<ComposeWindow, "account" | "draft" | "message" | "sendAt"> = $state(writing);
   /** The message on its way, while it can still be taken back here. */
   let held: Held | null = $state(null);
   let closing: ReturnType<typeof setTimeout> | undefined;
@@ -54,7 +54,7 @@
       {held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending")}
       <Button onclick={undo}>{t("toast.undo")}</Button>
     </p>
-  {:else}<Compose {dockpost} account={current.account} draft={current.draft} message={current.message} onclose={done} move={dock} />{/if}
+  {:else}<Compose {dockpost} account={current.account} draft={current.draft} message={current.message} planned={current.sendAt} onclose={done} move={dock} />{/if}
 </main>
 
 <style>
