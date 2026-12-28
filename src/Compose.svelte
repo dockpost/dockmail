@@ -5,9 +5,10 @@
 
   import { formatRecipients, parseRecipients } from "./addresses";
   import { fromText, toText } from "./richtext";
-  import { type ComposeWindow, fileSize } from "./format";
+  import { type ComposeWindow, fileSize, time } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import { type Held, suggestions, UNDO_MS } from "./later";
 
   let {
     dockpost,
@@ -24,8 +25,8 @@
     message: OutgoingMessage;
     /** The email being forwarded, whose attachments go along. */
     forwarding?: EmailRef;
-    /** `refused` says why the server took no message; it then waits in the outbox. */
-    onclose: (result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) => void;
+    /** `held` is the message on its way, which can still be taken back. */
+    onclose: (result: { held?: Held; discarded?: boolean }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
@@ -134,6 +135,11 @@
   let status = $state("");
   let error: string | null = $state(null);
   let busy = $state(false);
+  /** The time to send at, while the user chooses one. */
+  let later: { date: string; time: string } | null = $state(null);
+  /** Files are being dragged over the form. */
+  let dropping = $state(false);
+  let dropTimer: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
 
@@ -166,18 +172,37 @@
     timer = setTimeout(() => save().catch((e) => (error = errorMessage(e))), 1500);
   }
 
-  /** Lets the user choose files for the message, which must be a draft to hold them. */
-  async function attach() {
+  /** Adds files to the message, which must be a draft to hold them: dropped ones, or ones the user chooses. */
+  async function attach(source: "dialog" | File[]) {
     busy = true;
     error = null;
     try {
       await save();
-      files = await dockpost.mail.attach({ account: from, draft: draft!, from: "dialog" });
+      files = await dockpost.mail.attach({ account: from, draft: draft!, from: source });
     } catch (e) {
       error = errorMessage(e);
     } finally {
       busy = false;
     }
+  }
+
+  const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
+
+  function dragover(event: DragEvent) {
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    dropping = !busy;
+    // `dragleave` also fires between the form's own elements; `dragover` repeats while the files are here.
+    clearTimeout(dropTimer);
+    dropTimer = setTimeout(() => (dropping = false), 500);
+  }
+
+  function drop(event: DragEvent) {
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    dropping = false;
+    const dropped = [...(event.dataTransfer?.files ?? [])];
+    if (dropped.length && !busy) void attach(dropped);
   }
 
   async function detach(file: DraftFile) {
@@ -188,7 +213,20 @@
     }
   }
 
-  async function send() {
+  function chooseTime() {
+    const { at } = suggestions().find((s) => s.id === "tomorrow")!;
+    const two = (n: number) => String(n).padStart(2, "0");
+    later = later ? null : { date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: "08:00" };
+  }
+
+  function schedule() {
+    const at = new Date(`${later?.date}T${later?.time}`);
+    if (at.getTime() > Date.now()) void send(at);
+    else error = t("later.past");
+  }
+
+  /** Sends the message, after the seconds in which that can be undone, or at `at`. */
+  async function send(at?: Date) {
     if (busy) return;
     const { message: next, invalid } = current();
     if (invalid.length) {
@@ -202,12 +240,10 @@
     busy = true;
     try {
       await save();
-      if (files.length) status = t("compose.sending");
-      const { queued } = await dockpost.mail.send({ account: from, draft: draft! });
-      onclose({ sent: true, queued });
+      const sendAt = (at ?? new Date(Date.now() + UNDO_MS)).toISOString();
+      const { id } = await dockpost.mail.send({ account: from, draft: draft!, sendAt });
+      onclose({ held: { account: from, id: id!, sendAt: at && sendAt } });
     } catch (e) {
-      const drafts = await dockpost.mail.drafts(from).catch(() => null);
-      if (draft && drafts && !drafts.some((d) => d.id === draft)) return onclose({ refused: errorMessage(e) });
       status = "";
       error = errorMessage(e);
     } finally {
@@ -297,7 +333,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown}>
+<form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown} ondragover={dragover} ondrop={drop}>
   <label>
     <span>{t("compose.from")}</span>
     <select value={from} disabled={busy} onchange={(e) => changeSender(e.currentTarget.value)}>
@@ -322,7 +358,7 @@
     {#if linking}
       <input class="url" {@attach (input: HTMLInputElement) => input.focus()} bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} />
     {/if}
-    <button type="button" class="attach" disabled={busy} onclick={attach}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
+    <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
   <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed}></div>
   {#if files.length}
@@ -338,9 +374,25 @@
     </ul>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if later}
+    <div class="later" role="group" aria-labelledby="later-title">
+      <strong id="later-title">{t("later")}</strong>
+      {#each suggestions() as s (s.id)}
+        <Button type="button" disabled={busy} onclick={() => send(s.at)}>{t(`later.${s.id}`, { time: time(s.at) })}</Button>
+      {/each}
+      <span class="pick">
+        <input type="date" bind:value={later.date} aria-label={t("later.date")} />
+        <input type="time" bind:value={later.time} aria-label={t("later.time")} />
+        <Button type="button" disabled={busy} onclick={schedule}>{t("later.schedule")}</Button>
+      </span>
+      <p class="muted">{t("later.note")}</p>
+    </div>
+  {/if}
+  {#if dropping}<p class="drop">{t("compose.drop")}</p>{/if}
   <footer>
     <Button variant="primary" type="submit" disabled={busy}>{t("compose.send")}</Button>
-    <span class="muted">{t("compose.hint")}</span>
+    <Button variant="quiet" type="button" disabled={busy} aria-expanded={later !== null} onclick={chooseTime}>{t("later")}</Button>
+    <span class="hint muted">{t("compose.hint")}</span>
     <span class="status muted" role="status">{status}</span>
     {#if move}<Button variant="quiet" type="button" disabled={busy} onclick={moveAway}>{move.label}</Button>{/if}
     <Button variant="quiet" type="button" onclick={close}>{t("compose.close")}</Button>
@@ -350,6 +402,8 @@
 
 <style>
   .compose {
+    container-type: inline-size;
+    position: relative;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -468,15 +522,60 @@
     font: inherit;
     cursor: pointer;
   }
+  .later {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .later strong,
+  .later p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pick input {
+    flex: none;
+    padding: 4px 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+  }
+  .drop {
+    position: absolute;
+    inset: 8px;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    font-weight: 600;
+    pointer-events: none;
+  }
   footer {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 10px 20px;
     border-top: 1px solid var(--line);
+    white-space: nowrap;
   }
   .status {
     flex: 1;
+  }
+  /* The form is a column beside the list or a window of its own; only the wide ones hold the hint. */
+  @container (max-width: 760px) {
+    .hint {
+      display: none;
+    }
   }
   .muted {
     color: var(--muted);
