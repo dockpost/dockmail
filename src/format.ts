@@ -6,6 +6,8 @@ export const sender = (email: { from: Recipient[] }) => email.from[0]?.name || e
 
 export const when = (iso: string) => new Date(iso).toLocaleString(lang.current, { dateStyle: "short", timeStyle: "short" });
 
+export const time = (at: Date) => at.toLocaleTimeString(lang.current, { timeStyle: "short" });
+
 export const names = (people: Recipient[]) => people.map((p) => p.name || p.email).join(", ");
 
 /** What a message window is opened with: the reference, and what its header shows at once. */

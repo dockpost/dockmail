@@ -1,18 +1,19 @@
 <script lang="ts">
   import { Button, Toast } from "@dockpost/components";
-  import type {
-    Account,
-    Action,
-    Command,
-    Draft,
-    Email,
-    EmailRef,
-    Mailbox,
-    OutgoingMessage,
-    QueuedMessage,
-    Recipients,
-    RenderedMessage,
-    Dockpost,
+  import {
+    type Account,
+    type Action,
+    type Command,
+    type Draft,
+    type Email,
+    type EmailRef,
+    type Mailbox,
+    type OutgoingMessage,
+    type QueuedMessage,
+    type Recipients,
+    type RenderedMessage,
+    type Dockpost,
+    DockpostError,
   } from "@dockpost/sdk";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
@@ -26,7 +27,9 @@
   import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import { type Held, isLater, takeBack } from "./later";
   import Menu, { type MenuItem } from "./Menu.svelte";
+  import Unsubscribe from "./Unsubscribe.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
 
@@ -359,7 +362,7 @@
 
   const role = () => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.role : null);
   const title = $derived.by(() => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.name : null) ?? t("folders"));
-  const localDraftIds = $derived(new Set(drafts.map((d) => d.remoteId)));
+  const localDraftIds = $derived(new Set([...drafts, ...outbox].map((d) => d.remoteId)));
   const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
 
   function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, draft?: string, forwarding?: EmailRef) {
@@ -369,6 +372,8 @@
 
   /** The address the open account writes from, which is its name. */
   const me = $derived(accounts.find((a) => a.id === open?.account)?.name ?? "");
+  /** The open message, if it may offer to unsubscribe. Answering junk would only invite more. */
+  const leavable = $derived(reading && !["sent", "drafts", "junk"].includes(role() ?? "") ? refOf(reading) : null);
   const everyone = $derived(reading ? answerTo(reading, recipients, me, true) : null);
   const several = $derived(everyone !== null && everyone.to.length + everyone.cc.length > 1);
 
@@ -411,19 +416,30 @@
     compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", html, replyToEmail: email.id });
   }
 
-  function composed(result: { sent?: boolean; queued?: boolean; discarded?: boolean; refused?: string }) {
+  function composed({ held, discarded }: { held?: Held; discarded?: boolean }) {
     composing = null;
-    notify(t(result.refused ? "toast.refused" : result.queued ? "toast.queued" : result.sent ? "toast.sent" : result.discarded ? "toast.discarded" : "toast.saved"));
+    if (!held) notify(t(discarded ? "toast.discarded" : "toast.saved"));
+    else notify(held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending"), () => edit(held));
     void load();
   }
 
-  async function resolve(entry: QueuedMessage, edit: boolean) {
+  /** Takes a message back that is not out yet, and goes on writing it. */
+  async function edit(held: Held) {
+    if (composing && !(await composer?.close())) return;
+    try {
+      composing = await takeBack(dockpost, held);
+    } catch (e) {
+      error = e instanceof DockpostError && e.code === "invalid-params" ? t("toast.tooLate") : errorMessage(e);
+    }
+    await load();
+  }
+
+  async function sendNow(entry: QueuedMessage) {
     if (!open) return;
     // Shown at once: the server may take a while to answer.
-    outbox = edit ? outbox.filter((q) => q.id !== entry.id) : outbox.map((q) => (q.id === entry.id ? { ...q, failed: false } : q));
+    outbox = outbox.map((q) => (q.id === entry.id ? { ...q, failed: false, sendAt: null } : q));
     try {
-      if (edit) await dockpost.mail.editSend({ account: open.account, id: entry.id });
-      else await dockpost.mail.retrySend({ account: open.account, id: entry.id });
+      await dockpost.mail.retrySend({ account: open.account, id: entry.id });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -560,13 +576,20 @@
         <button class="dismiss" aria-label={t("error.dismiss")} onclick={() => (error = null)}>×</button>
       </p>
     {/if}
-    {#each outbox as entry (entry.id)}
+    {#each outbox.filter((q) => q.failed || !q.sendAt || isLater(q.sendAt)) as entry (entry.id)}
+      {@const account = open!.account}
       <div class="outbox" class:failed={entry.failed} role="status">
         {#if entry.failed}
           <span><strong>{t("outbox.failed")}</strong> {entry.subject || t("noSubject")} · {entry.error ? errorMessage(entry.error) : ""}</span>
           <span class="actions">
-            <Button onclick={() => resolve(entry, false)}>{t("outbox.retry")}</Button>
-            <Button onclick={() => resolve(entry, true)}>{t("outbox.edit")}</Button>
+            <Button onclick={() => sendNow(entry)}>{t("outbox.retry")}</Button>
+            <Button onclick={() => edit({ account, id: entry.id })}>{t("outbox.edit")}</Button>
+          </span>
+        {:else if entry.sendAt}
+          <span><strong>{t("outbox.later", { when: when(entry.sendAt) })}</strong> {entry.subject || t("noSubject")}</span>
+          <span class="actions">
+            <Button onclick={() => sendNow(entry)}>{t("outbox.now")}</Button>
+            <Button onclick={() => edit({ account, id: entry.id })}>{t("outbox.edit")}</Button>
           </span>
         {:else}
           <span><strong>{t("outbox.waiting")}</strong> {entry.subject || t("noSubject")}</span>
@@ -642,7 +665,14 @@
       <header>
         <div>
           <h1>{reading.subject || t("noSubject")}</h1>
-          <p class="muted">{sender(reading)} · {when(reading.receivedAt)}</p>
+          <p class="muted">
+            {sender(reading)} · {when(reading.receivedAt)}
+            {#if leavable}
+              {#key reading.id}
+                <Unsubscribe {dockpost} ref={leavable} from={sender(reading)} ondone={() => notify(t("toast.unsubscribed"))} onmessage={(message) => compose(message)} />
+              {/key}
+            {/if}
+          </p>
           <Addressees to={recipients?.to ?? reading.to} cc={recipients?.cc} />
         </div>
         <div class="tools">
