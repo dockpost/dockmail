@@ -2,9 +2,11 @@
 
 The mail view of [Dockpost](https://github.com/dockpost/dockpost), the open-source,
 add-on based mail client: folders (reorder, hide and pick icons under "Edit"), message list,
-reading pane, writing with attachments (also dropped on the message), drafts and an outbox, undoing
+reading pane, writing with a signature, suggested addresses and attachments (also dropped on the
+message), drafts and an outbox, undoing
 a sent message or sending it later, unsubscribing from mailing lists, replying to one or all with the
-original quoted, forwarding, archiving, deleting and moving with undo, turning an email into an
+original quoted, forwarding, archiving, deleting and moving one message or several (picked at their picture, with Ctrl, or with
+Shift) with undo, turning an email into an
 event or task through other views' actions. Everything a message offers beyond its toolbar is
 under "More" (M), and every action has a key, shown there and in Dockpost's command search.
 

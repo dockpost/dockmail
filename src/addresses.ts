@@ -1,10 +1,25 @@
 import type { Recipient } from "@dockpost/sdk";
 
+/** What stands between the separators; one inside quotes belongs to a name, as in `"Doe, Jane"`. */
+const parts = (input: string) => input.match(/(?:"[^"\n]*"|[^,;\n])+/g) ?? [];
+
+/** The address being typed at the end of the field, and whether it is one already. */
+export function typed(input: string): { words: string; whole: boolean } {
+  const words = /[,;\n]\s*$/.test(input) ? "" : (parts(input).at(-1) ?? "").trim();
+  return { words, whole: parseRecipients(words).recipients.length > 0 };
+}
+
+/** What replaces the address being typed, from the position `from` on, to make it `person`. */
+export function complete(input: string, person: Recipient): { from: number; text: string } {
+  const { words } = typed(input);
+  return { from: input.length - input.slice(input.lastIndexOf(words)).length, text: `${formatRecipients([person])}, ` };
+}
+
 /** Recipients from what the user typed: `jane@example.com, Joe <joe@example.com>`. */
 export function parseRecipients(input: string): { recipients: Recipient[]; invalid: string[] } {
   const recipients: Recipient[] = [];
   const invalid: string[] = [];
-  for (const part of input.split(/[,;\n]/).map((p) => p.trim()).filter(Boolean)) {
+  for (const part of parts(input).map((p) => p.trim()).filter(Boolean)) {
     const named = /^(.*?)\s*<([^<>\s]+)>$/.exec(part);
     const email = named ? named[2]! : part;
     const name = named?.[1]?.replace(/^"|"$/g, "").trim() || null;
@@ -15,7 +30,10 @@ export function parseRecipients(input: string): { recipients: Recipient[]; inval
 }
 
 export const formatRecipients = (list: Recipient[] = []) =>
-  list.map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(", ");
+  list.map((r) => (r.name ? `${quoted(r.name)} <${r.email}>` : r.email)).join(", ");
+
+/** A name with a separator needs quotes, or it reads as two addresses. */
+const quoted = (name: string) => (/[,;<>"]/.test(name) ? `"${name.replaceAll('"', "'")}"` : name);
 
 /** Up to two letters for a sender's avatar: from the name's words, else the address. */
 export function initials(sender: { name: string | null; email: string } | undefined): string {
