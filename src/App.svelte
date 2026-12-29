@@ -15,7 +15,7 @@
     type Dockpost,
     DockpostError,
   } from "@dockpost/sdk";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { slide } from "svelte/transition";
 
   import Addressees from "./Addressees.svelte";
@@ -23,6 +23,7 @@
   import { answerTo, prefixed, quote } from "./answer";
   import Attachments from "./Attachments.svelte";
   import Compose from "./Compose.svelte";
+  import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
   import Folders from "./Folders.svelte";
   import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
@@ -55,15 +56,23 @@
   /** The accounts a sync the user asked for still waits on. */
   let syncing: string[] = $state([]);
 
-  let menu: { kind: "more" | "move"; x: number; y: number } | null = $state(null);
+  let menu: { kind: "more" | "move" | "view"; x: number; y: number } | null = $state(null);
   /** The messages whose removal for good the user is asked about. */
   let removing: Email[] | null = $state(null);
   /** The messages being dragged onto a folder. */
   let dragged: Email[] | null = $state(null);
   /** The messages picked in the list, by id; actions then apply to them, not to the open one. */
   let picked: string[] = $state([]);
-  /** Where a pick with Shift starts. */
+  /** The list entries between which a pick with Shift goes, by key. */
   let anchor: string | null = null;
+  let reach: string | null = null;
+
+  /** Whether the user wants conversations in the list; drafts are always on their own. */
+  let grouping = $state(true);
+  /** The conversations open in the list, by key. */
+  let expanded: string[] = $state([]);
+  /** Whether the conversation of the open message is chosen, not just that message. */
+  let whole = $state(false);
   /** In a narrow view, the folders lie over the list while this is set. */
   let foldersOpen = $state(true);
 
@@ -105,7 +114,7 @@
         folders[account.id] = await dockpost.mail.mailboxes(account.id);
       }
       if (open) {
-        emails = await dockpost.mail.emails({ ...open, limit: 100 });
+        emails = await dockpost.mail.emails({ ...open, limit: 100, conversations: grouped });
         drafts = await dockpost.mail.drafts(open.account);
         outbox = await dockpost.mail.outbox(open.account);
       }
@@ -120,6 +129,7 @@
     foldersOpen = false;
     reading = null;
     picked = [];
+    expanded = [];
     message = null;
     recipients = null;
     await load();
@@ -127,17 +137,24 @@
 
   const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
 
-  async function read(email: Email | null) {
+  /** Opens a message; `all` chooses its conversation with it. */
+  async function read(email: Email | null, all = false) {
     // Another message closes the one being written; it is kept as a draft first.
     if (email && composing && !(await composer?.close())) return;
     reading = email;
+    whole = all;
     picked = [];
-    anchor = email?.id ?? null;
+    anchor = reach = email && keyOf(email, all);
     message = null;
     recipients = null;
     const ref = email && refOf(email);
     if (!email || !ref) return;
-    document.getElementById(`m-${email.id}`)?.scrollIntoView({ block: "nearest" });
+    const row = rows.find((r) => r.all.some((e) => e.id === email.id));
+    if (!all && row && row.all.length > 1 && !expanded.includes(row.key)) {
+      expanded = [...expanded, row.key];
+      await tick();
+    }
+    document.getElementById(anchor!)?.scrollIntoView({ block: "nearest" });
     // Without an answer, such as offline, the header shows what the list knows.
     dockpost.mail
       .recipients(ref)
@@ -191,16 +208,35 @@
     if (!ref) return;
     try {
       await dockpost.mail.allowRemoteContent(ref);
-      await read(reading);
+      await read(reading, whole);
     } catch (e) {
       error = errorMessage(e);
     }
   }
 
   function step(by: 1 | -1) {
-    const index = emails.findIndex((e) => e.id === reading?.id);
-    const next = emails[index === -1 ? 0 : index + by];
-    if (next) void read(next);
+    const index = entries.findIndex((e) => e.key === current);
+    const next = entries[index === -1 ? 0 : index + by];
+    if (next) void read(next.email, next.whole);
+  }
+
+  /** Opens or closes a conversation in the list. */
+  function fold(key: string, open: boolean) {
+    expanded = open ? [...new Set([...expanded, key])] : expanded.filter((k) => k !== key);
+    // Closed, the row stands for its conversation: the open message must not hide in it.
+    const row = rows.find((r) => r.key === key);
+    if (!open && !whole && row?.all.some((e) => e.id === reading?.id)) void read(row.lead, true);
+  }
+
+  async function group(on: boolean) {
+    grouping = on;
+    dockpost.storage.set("grouping", on).catch((e) => (error = errorMessage(e)));
+    expanded = [];
+    picked = [];
+    await load();
+    const row = rows.find((r) => r.all.some((e) => e.id === reading?.id));
+    whole = on && row !== undefined && row.all.length > 1 && row.lead.id === reading?.id;
+    if (reading) anchor = reach = keyOf(reading, whole);
   }
 
   async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
@@ -239,41 +275,46 @@
     if (open?.account === account && open.mailbox === mailbox) await load();
   }
 
-  /** The picked messages in the list's order, or else the open one: what an action applies to. */
-  const targets = (): Email[] => (chosen.length ? chosen : reading ? [reading] : []);
+  /** The picked messages in the list's order, or else the open conversation or message: what an action applies to. */
+  const targets = (): Email[] => {
+    if (chosen.length) return chosen;
+    if (!reading) return [];
+    return (whole && entries.find((e) => e.key === current)?.emails) || [reading];
+  };
 
-  /** Picks a message or lets go of it; with `range`, picks everything from the last pick to it. */
-  async function pick(email: Email, range = false) {
+  /** Picks an entry's messages or lets go of them; with `range`, picks everything from the last pick to it. */
+  async function pick(entry: Entry, range = false) {
     if (composing && !(await composer?.close())) return;
-    const at = (id: string | null) => listed.findIndex((e) => e.id === id);
+    const at = (key: string | null) => entries.findIndex((e) => e.key === key);
+    const ids = entry.emails.map((e) => e.id);
     if (range && at(anchor) !== -1) {
-      const [first, last] = [at(anchor), at(email.id)].sort((a, b) => a - b);
-      picked = listed.slice(first, last! + 1).map((e) => e.id);
+      const [first, last] = [at(anchor), at(entry.key)].sort((a, b) => a - b);
+      picked = [...new Set(entries.slice(first, last! + 1).flatMap((e) => e.emails.map((email) => email.id)))];
+      reach = entry.key;
       return;
     }
-    // The open message is part of what the user sees as selected.
-    const before = picked.length || !reading || at(reading.id) === -1 ? picked : [reading.id];
-    picked = before.includes(email.id) && picked.length ? before.filter((id) => id !== email.id) : [...new Set([...before, email.id])];
-    anchor = email.id;
+    // What is open is part of what the user sees as selected.
+    const before = picked.length || !reading || at(current) === -1 ? picked : targets().map((e) => e.id);
+    picked = isPicked(entry) ? before.filter((id) => !ids.includes(id)) : [...new Set([...before, ...ids])];
+    anchor = reach = entry.key;
   }
 
-  /** The other end of a range picked with Shift and the arrows. */
+  const isPicked = (entry: Entry) => entry.emails.every((e) => picked.includes(e.id));
+
+  /** Moves the other end of a range picked with Shift and the arrows. */
   function extend(by: 1 | -1) {
-    const ids = listed.map((e) => e.id);
-    const start = ids.indexOf(anchor ?? "");
-    if (start === -1) return;
-    const far = picked[0] === anchor ? picked.at(-1) : (picked[0] ?? anchor);
-    const next = listed[ids.indexOf(far!) + by];
+    const at = entries.findIndex((e) => e.key === reach);
+    const next = at === -1 ? undefined : entries[at + by];
     if (!next) return;
     void pick(next, true);
-    document.getElementById(`m-${next.id}`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById(next.key)?.scrollIntoView({ block: "nearest" });
   }
 
-  function click(event: MouseEvent, email: Email) {
+  function click(event: MouseEvent, entry: Entry) {
     const onAvatar = (event.target as Element).closest(".avatar") !== null;
-    if (event.shiftKey) void pick(email, true);
-    else if (onAvatar || event.ctrlKey || event.metaKey) void pick(email);
-    else void read(email);
+    if (event.shiftKey) void pick(entry, true);
+    else if (onAvatar || event.ctrlKey || event.metaKey) void pick(entry);
+    else void read(entry.email, entry.whole);
   }
 
   async function toggle(flag: "seen" | "flagged") {
@@ -294,15 +335,26 @@
 
   const folderOf = (wanted: Mailbox["role"]) => (open ? folders[open.account]?.find((f) => f.role === wanted) : undefined);
 
-  /** Takes messages out of the list; if the open one is among them, the next one opens. */
-  function takeOut(gone: Email[]) {
+  /**
+   * Shows messages where they went, `target`, or takes them out of the list. If that leaves
+   * the open one without its place, the next one opens.
+   */
+  function takeOut(gone: Email[], target: Mailbox | null = null) {
+    if (!open) return;
+    const [before, several] = [entries, chosen.length > 1];
+    const index = before.findIndex((e) => e.key === current);
+    // A conversation does not show what is in the trash or junk, unless that folder is open.
+    const hidden = !grouped || !target || (target.id !== open.mailbox && (target.role === "trash" || target.role === "junk"));
     const ids = new Set(gone.map((e) => e.id));
-    const index = emails.findIndex((e) => e.id === reading?.id);
-    const next = emails.slice(index + 1).find((e) => !ids.has(e.id)) ?? emails.slice(0, Math.max(index, 0)).filter((e) => !ids.has(e.id)).at(-1);
-    emails = emails.filter((e) => !ids.has(e.id));
+    emails = afterMove(emails, gone, open.mailbox, hidden ? null : target!.id);
     picked = picked.filter((id) => !ids.has(id));
+    if (!reading || !ids.has(reading.id)) return;
+    const stays = (entry: Entry) => entries.some((e) => e.key === entry.key);
+    if (index !== -1 && stays(before[index]!) && !whole) return;
+    const next = before.slice(index + 1).find(stays) ?? before.slice(0, Math.max(index, 0)).filter(stays).at(-1);
     // After several, none opens: opening one marks it as read.
-    if (reading && ids.has(reading.id)) void read(gone.length > 1 ? null : (next ?? null));
+    if (several || !next) void read(null);
+    else void read(entries.find((e) => e.key === next.key)!.email, next.whole);
   }
 
   /** What was done, and to how many messages if there were several. */
@@ -310,15 +362,18 @@
 
   /** Moves messages out of the open folder into `target`, with Undo. */
   async function moveTo(target: Mailbox, done: string, moving = targets()) {
-    if (!moving.length || !open || target.id === open.mailbox) return;
+    moving = moving.filter((e) => !e.mailboxes.includes(target.id));
+    if (!moving.length || !open) return;
     const { account, mailbox: from } = open;
+    const chose = { picks: chosen.length > 0, whole };
     const before = moving.map((e) => ({ account, email: e.id, mailboxes: $state.snapshot(e.mailboxes) }));
     const moved: typeof before = [];
-    takeOut(moving);
+    takeOut(moving, target);
     try {
       for (const { mailboxes, ...ref } of before) {
-        // Trash and junk hold a message alone: it leaves its other folders too.
-        const kept = target.role === "trash" || target.role === "junk" ? [] : mailboxes.filter((m) => m !== from && m !== target.id);
+        // Trash and junk hold a message alone: it leaves its other folders too, as does one that a
+        // conversation shows from elsewhere.
+        const kept = target.role === "trash" || target.role === "junk" || !mailboxes.includes(from) ? [] : mailboxes.filter((m) => m !== from && m !== target.id);
         await dockpost.mail.update({ ...ref, mailboxes: [...kept, target.id] });
         moved.push({ mailboxes, ...ref });
       }
@@ -331,7 +386,7 @@
     notify(doneTo(moved.length, done), async () => {
       for (const update of moved) await dockpost.mail.update(update);
       await load();
-      if (moved.length === 1) await read(emails.find((e) => e.id === moved[0]!.email) ?? null);
+      if (!chose.picks || moved.length === 1) await read(emails.find((e) => e.id === moved[0]!.email) ?? null, chose.whole);
       else picked = moved.map((m) => m.email);
     });
   }
@@ -347,8 +402,9 @@
   /** Moves the messages to the trash; those already there are removed for good, after asking. */
   function trash() {
     if (!targets().length) return;
-    if (role() === "trash") {
-      removing = targets();
+    const inTrash = targets().filter((e) => role() === "trash" && e.mailboxes.includes(open?.mailbox ?? ""));
+    if (inTrash.length) {
+      removing = inTrash;
       return;
     }
     const target = folderOf("trash");
@@ -380,12 +436,18 @@
     else return moveTo(target, movedTo(target));
   }
 
+  function openViewMenu() {
+    const at = document.getElementById("view")?.getBoundingClientRect();
+    if (at) menu = { kind: "view", x: at.left, y: at.bottom + 4 };
+  }
+
   function openMenu(kind: "more" | "move") {
     const at = document.getElementById("more")?.getBoundingClientRect();
     if (targets().length && at) menu = { kind, x: at.left, y: at.bottom + 4 };
   }
 
-  function menuItems(kind: "more" | "move"): MenuItem[] {
+  function menuItems(kind: "more" | "move" | "view"): MenuItem[] {
+    if (kind === "view") return [{ label: t("list.group"), checked: grouping, run: () => group(!grouping) }];
     const emails = targets();
     if (!emails.length || !open) return [];
     if (kind === "move") {
@@ -432,6 +494,15 @@
   const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
 
   const chosen = $derived(listed.filter((e) => picked.includes(e.id)));
+
+  const grouped = $derived(grouping && role() !== "drafts");
+  const rows = $derived.by(() => rowsOf(listed, open?.mailbox ?? "", grouped));
+  const entries = $derived(entriesOf(rows, expanded));
+  /** The key of the list entry that is open. */
+  const current = $derived(reading && keyOf(reading, whole));
+  /** The folder of a message that a conversation shows from elsewhere. */
+  const elsewhere = (email: Email) =>
+    open && !email.mailboxes.includes(open.mailbox) ? folders[open.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
 
   function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { draft?: string; forwarding?: EmailRef; unsigned?: boolean } = {}) {
     const account = open?.account ?? accounts[0]?.id;
@@ -540,7 +611,7 @@
     const free = open && !composing && !menu && !removing && !(event.target as Element).closest?.("input, textarea");
     if (free && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
-      picked = listed.map((e) => e.id);
+      picked = rows.flatMap((r) => r.here.map((e) => e.id));
       return;
     }
     if (free && event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -556,6 +627,12 @@
       }
       focus = false;
       if (open) foldersOpen = false;
+      return;
+    }
+    const row = rows.find((r) => r.all.length > 1 && r.all.some((e) => e.id === reading?.id));
+    if (row && !picked.length && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+      event.preventDefault();
+      fold(row.key, event.key === "ArrowRight");
       return;
     }
     const id = keys[event.key];
@@ -575,7 +652,11 @@
   }
 
   onMount(() => {
-    void load();
+    dockpost.storage
+      .get<boolean>("grouping")
+      .then((stored) => (grouping = stored ?? true))
+      .catch((e) => (error = errorMessage(e)))
+      .finally(load);
     const listActions = () =>
       dockpost.actions
         .list("email")
@@ -647,9 +728,13 @@
   />
 
   <section class="list" aria-label={t("list")}>
-    <div class="bar">
-      <Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button>
-      <Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button>
+    <div class="bar" class:none={!open}>
+      <span class="narrow"><Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button></span>
+      <strong class="wide">{title}</strong>
+      <span class="ends">
+        {#if open && role() !== "drafts"}<Button variant="quiet" id="view" onclick={openViewMenu} aria-haspopup="menu">{t("list.view")}</Button>{/if}
+        <span class="narrow"><Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button></span>
+      </span>
     </div>
     {#if chosen.length}
       <div class="picked" role="toolbar" aria-label={t("list.picked", { count: chosen.length })}>
@@ -710,32 +795,74 @@
     {/if}
     {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
     <ul>
-      {#each listed as email (email.id)}
+      {#each rows as { key, lead: email, all, here } (key)}
+        {@const many = all.length > 1}
+        {@const entry = { key, email, whole: many, emails: here }}
         {@const person = role() === "sent" ? email.to[0] : email.from[0]}
+        {@const unfolded = many && expanded.includes(key)}
+        {@const active = chosen.length ? isPicked(entry) : many ? (whole ? current === key : !unfolded && all.some((e) => e.id === reading?.id)) : reading?.id === email.id}
         <li
-          id="m-{email.id}"
           draggable="true"
           ondragstart={(e) => {
-            dragged = picked.includes(email.id) ? chosen : [email];
+            dragged = isPicked(entry) ? chosen : $state.snapshot(here);
             e.dataTransfer?.setData("text/plain", email.subject);
           }}
           ondragend={() => (dragged = null)}
           out:slide={{ duration: motion ? 180 : 0 }}
         >
-          <button class:active={chosen.length ? picked.includes(email.id) : reading?.id === email.id} class:picked={picked.includes(email.id)} aria-pressed={chosen.length ? picked.includes(email.id) : undefined} class:unread={!email.flags.seen} onclick={(e) => click(e, email)} ondblclick={() => openWindow(email)}>
-            <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
-            <span class="text">
-              <span class="row">
-                <span class="from">{#if email.flags.flagged}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : sender(email)}</span>
-                <span class="meta">
-                  {#if !email.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
-                  <time>{when(email.receivedAt)}</time>
+          <div class="entry" id={many ? key : keyOf(email, false)}>
+            <button class="message" class:active class:picked={isPicked(entry)} aria-pressed={chosen.length ? isPicked(entry) : undefined} class:unread={all.some((e) => !e.flags.seen)} onclick={(e) => click(e, many ? entry : { ...entry, key: keyOf(email, false) })} ondblclick={() => openWindow(email)}>
+              <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
+              <span class="text">
+                <span class="row">
+                  <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, me, t("list.me")) : sender(email)}</span>
+                  <span class="meta">
+                    {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
+                    {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
+                    <time>{when(email.receivedAt)}</time>
+                  </span>
                 </span>
+                <span class="subject">{email.subject || t("noSubject")}</span>
+                <span class="preview">{email.preview}</span>
               </span>
-              <span class="subject">{email.subject || t("noSubject")}</span>
-              <span class="preview">{email.preview}</span>
-            </span>
-          </button>
+            </button>
+            {#if many}
+              <button class="fold" class:unfolded aria-expanded={unfolded} aria-label={t(unfolded ? "list.fold" : "list.unfold")} title={t(unfolded ? "list.fold" : "list.unfold")} onclick={() => fold(key, !unfolded)}>
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" /></svg>
+              </button>
+            {/if}
+          </div>
+          {#if unfolded}
+            <ul class="messages" aria-label={t("list.conversation")}>
+              {#each all as one (one.id)}
+                {@const part = { key: keyOf(one, false), email: one, whole: false, emails: [one] }}
+                {@const place = elsewhere(one)}
+                <li
+                  id={part.key}
+                  draggable="true"
+                  ondragstart={(e) => {
+                    e.stopPropagation();
+                    dragged = isPicked(part) ? chosen : [one];
+                    e.dataTransfer?.setData("text/plain", one.subject);
+                  }}
+                >
+                  <button class="message" class:active={chosen.length ? isPicked(part) : current === part.key} aria-pressed={chosen.length ? isPicked(part) : undefined} class:unread={!one.flags.seen} onclick={(e) => click(e, part)} ondblclick={() => openWindow(one)}>
+                    <span class="text">
+                      <span class="row">
+                        <span class="from">{sender(one)}</span>
+                        <span class="meta">
+                          {#if place}<span class="place">{place}</span>{/if}
+                          {#if !one.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
+                          <time>{when(one.receivedAt)}</time>
+                        </span>
+                      </span>
+                      <span class="preview">{one.preview}</span>
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -806,7 +933,7 @@
 
 {#if menu}
   {#key menu.kind}
-    <Menu label={t(menu.kind === "move" ? "message.moveTo" : "message.more")} x={menu.x} y={menu.y} items={menuItems(menu.kind)} onclose={() => (menu = null)} />
+    <Menu label={t(menu.kind === "move" ? "message.moveTo" : menu.kind === "view" ? "list.view" : "message.more")} x={menu.x} y={menu.y} items={menuItems(menu.kind)} onclose={() => (menu = null)} />
   {/key}
 {/if}
 
@@ -869,6 +996,51 @@
     gap: 10px;
     padding: 10px 14px;
     border-bottom: 1px solid var(--line);
+  }
+  .entry {
+    position: relative;
+  }
+  .messages {
+    margin: 0;
+  }
+  .list .messages button {
+    padding: 7px 14px 7px 58px;
+  }
+  /* Below the avatar, which picks the conversation. */
+  .list li button.fold {
+    position: absolute;
+    left: 14px;
+    bottom: 2px;
+    width: 34px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 6px;
+    justify-content: center;
+    color: var(--muted);
+  }
+  .fold svg {
+    transition: rotate var(--fast, 140ms) ease;
+  }
+  .fold.unfolded svg {
+    rotate: 90deg;
+  }
+  .fold path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .count {
+    padding: 0 6px;
+    border-radius: 9px;
+    background: var(--line);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .place {
+    color: var(--muted);
+    font-size: 11px;
   }
   .avatar {
     flex: none;
@@ -987,9 +1159,22 @@
     display: none;
   }
   .shade,
-  .bar,
+  .narrow,
   .back {
     display: none;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 4px 4px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .bar.none {
+    display: none;
+  }
+  .ends {
+    display: flex;
   }
   .bar :global(button),
   .back :global(button) {
@@ -1000,11 +1185,16 @@
   }
   /* Too narrow for three columns: the folders lie over the list when asked for. */
   @media (max-width: 959px) {
-    .bar {
+    .bar,
+    .bar.none {
       display: flex;
-      justify-content: space-between;
       padding: 6px 4px;
-      border-bottom: 1px solid var(--line);
+    }
+    .narrow {
+      display: block;
+    }
+    .wide {
+      display: none;
     }
     .panes :global(nav) {
       display: none;
