@@ -194,5 +194,12 @@
   "list.pick": "Auswählen",
   "list.pickNone": "Aufheben",
   "remove.titleSeveral": "{count} Nachrichten endgültig löschen?",
-  "remove.textSeveral": "Sie werden aus dem Papierkorb und vom Server entfernt. Das lässt sich nicht rückgängig machen."
+  "remove.textSeveral": "Sie werden aus dem Papierkorb und vom Server entfernt. Das lässt sich nicht rückgängig machen.",
+  "list.view": "Ansicht",
+  "list.group": "Unterhaltungen gruppieren",
+  "list.conversation": "Nachrichten der Unterhaltung",
+  "list.count": "{count} Nachrichten",
+  "list.me": "ich",
+  "list.unfold": "Unterhaltung aufklappen",
+  "list.fold": "Unterhaltung zuklappen"
 }

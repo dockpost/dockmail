@@ -5,6 +5,8 @@
     /** The key that does the same without the menu. */
     shortcut?: string;
     disabled?: boolean;
+    /** Set for what the menu turns on and off. */
+    checked?: boolean;
   }
 </script>
 
@@ -54,8 +56,8 @@
   {onkeydown}
 >
   {#each items as item, index (index)}
-    <button role="menuitem" aria-label={item.label} disabled={item.disabled} onclick={() => (close(), item.run())}>
-      {item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}
+    <button role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} aria-label={item.label} disabled={item.disabled} onclick={() => (close(), item.run())}>
+      {#if item.checked !== undefined}<span class="check" aria-hidden="true">{item.checked ? "✓" : ""}</span>{/if}{item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}
     </button>
   {/each}
 </div>
@@ -101,6 +103,11 @@
   button:hover:not(:disabled),
   button:focus-visible {
     background: var(--hover);
+  }
+  .check {
+    width: 12px;
+    margin-right: -14px;
+    color: var(--accent);
   }
   kbd {
     font: inherit;

@@ -194,5 +194,12 @@
   "list.pick": "Select",
   "list.pickNone": "Clear",
   "remove.titleSeveral": "Delete {count} messages for good?",
-  "remove.textSeveral": "They are removed from the trash and from the server. This cannot be undone."
+  "remove.textSeveral": "They are removed from the trash and from the server. This cannot be undone.",
+  "list.view": "View",
+  "list.group": "Group conversations",
+  "list.conversation": "Messages in the conversation",
+  "list.count": "{count} messages",
+  "list.me": "me",
+  "list.unfold": "Show all messages of the conversation",
+  "list.fold": "Hide the conversation's messages"
 }
