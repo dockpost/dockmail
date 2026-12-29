@@ -6,6 +6,7 @@
   import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import FolderDialog from "./FolderDialog.svelte";
   import Menu from "./Menu.svelte";
   import { ICON_NAMES, type IconName } from "./icons";
 
@@ -21,6 +22,8 @@
     syncing,
     accepts,
     onmovehere,
+    onchanged,
+    onrules,
   }: {
     dockpost: Dockpost;
     accounts: Account[];
@@ -34,6 +37,9 @@
     /** The account whose message is being dragged: its folders take the message. */
     accepts: string | null;
     onmovehere: (folder: Mailbox) => void;
+    /** A folder was created, renamed, moved or deleted, in the user's words. */
+    onchanged: (account: string, done: string) => void;
+    onrules: (account: string) => void;
   } = $props();
 
   let settings: Record<string, FolderSettings> = $state({});
@@ -43,6 +49,8 @@
   let error: string | null = $state(null);
   /** The folder whose context menu is open, and where. */
   let menu: { account: string; folder: Mailbox; x: number; y: number } | null = $state(null);
+  /** What the user is asked about a folder. */
+  let asking: { kind: "create" | "change" | "delete"; account: string; folder: Mailbox } | null = $state(null);
   /** The folder a dragged message is over. */
   let over: string | null = $state(null);
 
@@ -52,11 +60,24 @@
     menu = { account, folder, x: event.clientX, y: event.clientY };
   }
 
-  const menuItems = (account: string, folder: Mailbox) => [
-    { label: t("folders.open"), run: () => onopen(account, folder.id) },
-    { label: t("folders.markRead"), disabled: !folder.unread, run: () => onmarkread(account, folder.id) },
-    { label: t("folders.editAll"), run: () => toggleEditing(account) },
-  ];
+  function menuItems(account: string, folder: Mailbox) {
+    const features = accounts.find((a) => a.id === account)?.features ?? [];
+    const ask = (kind: "create" | "change" | "delete") => () => (asking = { kind, account, folder });
+    return [
+      { label: t("folders.open"), run: () => onopen(account, folder.id) },
+      { label: t("folders.markRead"), disabled: !folder.unread, run: () => onmarkread(account, folder.id) },
+      ...(features.includes("folders") ? [{ label: t("folders.new"), run: ask("create") }] : []),
+      // The mailbox needs its own folders, such as the Inbox.
+      ...(features.includes("folders") && !folder.role
+        ? [
+            { label: t("folders.change"), run: ask("change") },
+            { label: t("folders.delete"), run: ask("delete") },
+          ]
+        : []),
+      ...(features.includes("rules") ? [{ label: t("folders.rules"), run: () => onrules(account) }] : []),
+      { label: t("folders.editAll"), run: () => toggleEditing(account) },
+    ];
+  }
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** Set for a moment when editing starts or ends: only then do folders slide in and out, not as they load. */
@@ -241,11 +262,35 @@
         {/if}
       {/each}
     </ul>
+    {#if isEditing}
+      {@const inbox = folders[account.id]?.find((f) => f.role === "inbox")}
+      <div class="more">
+        {#if inbox && account.features.includes("folders")}<Button onclick={() => (asking = { kind: "create", account: account.id, folder: inbox })}>{t("folders.new")}</Button>{/if}
+        {#if account.features.includes("rules")}<Button onclick={() => onrules(account.id)}>{t("folders.rules")}</Button>{/if}
+      </div>
+    {/if}
   {/each}
 </nav>
 
 {#if menu}
   <Menu label={menu.folder.name} x={menu.x} y={menu.y} items={menuItems(menu.account, menu.folder)} onclose={() => (menu = null)} />
+{/if}
+
+{#if asking}
+  {@const { kind, account, folder } = asking}
+  <FolderDialog
+    {dockpost}
+    {account}
+    folders={folders[account] ?? []}
+    settings={mine(account)}
+    {kind}
+    {folder}
+    onclose={() => (asking = null)}
+    ondone={(done) => {
+      asking = null;
+      onchanged(account, done);
+    }}
+  />
 {/if}
 
 <style>
@@ -267,6 +312,12 @@
     display: grid;
     gap: 4px;
     margin: 0 4px 14px;
+  }
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: -8px 4px 16px;
   }
   .spin {
     display: inline-flex;

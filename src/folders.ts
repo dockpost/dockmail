@@ -93,6 +93,16 @@ export function tree(folders: readonly Mailbox[], settings: FolderSettings, all 
   return placed;
 }
 
+/** Whether `id` is `above` or somewhere inside it. */
+export function isWithin(folders: readonly Mailbox[], id: string, above: string): boolean {
+  const seen = new Set<string>();
+  for (let at: string | null | undefined = id; at && !seen.has(at); at = folders.find((f) => f.id === at)?.parent) {
+    if (at === above) return true;
+    seen.add(at);
+  }
+  return false;
+}
+
 /** The folders that share `folder`'s parent, in the user's order, as IDs. */
 export const siblings = (folders: readonly Mailbox[], settings: FolderSettings, folder: Mailbox): string[] =>
   arrange(folders, settings)
