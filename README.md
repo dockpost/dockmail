@@ -2,7 +2,7 @@
 
 The mail view of [Dockpost](https://github.com/dockpost/dockpost), the open-source,
 add-on based mail client: folders (reorder, hide and pick icons under "Edit"), message list,
-reading pane, writing with a signature, suggested addresses and attachments (also dropped on the
+reading pane, conversations, writing with a signature, suggested addresses and attachments (also dropped on the
 message), drafts and an outbox, undoing
 a sent message or sending it later, unsubscribing from mailing lists, replying to one or all with the
 original quoted, forwarding, archiving, deleting and moving one message or several (picked at their picture, with Ctrl, or with
