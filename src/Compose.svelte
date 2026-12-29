@@ -19,6 +19,7 @@
     forwarding,
     planned,
     unsigned = false,
+    resumed = false,
     onclose,
     move,
   }: {
@@ -32,8 +33,10 @@
     planned?: string;
     /** Leaves out the signature, such as in a message to a machine. */
     unsigned?: boolean;
+    /** The draft was just taken over from the server, which keeps its copy unless the user changes something. */
+    resumed?: boolean;
     /** `held` is the message on its way, which can still be taken back. */
-    onclose: (result: { held?: Held; discarded?: boolean; unplanned?: boolean }) => void;
+    onclose: (result: { held?: Held; discarded?: boolean; unplanned?: boolean; unchanged?: boolean }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
@@ -104,6 +107,8 @@
     }
   }
 
+  const COPIES = ["cc", "bcc"] as const;
+
   // ponytail: execCommand is deprecated but the one editing API every webview has; a
   // small editor model replaces it when one of them drops it.
   const FORMATS = [
@@ -119,12 +124,12 @@
     changed();
   }
 
-  async function addCc(click: MouseEvent) {
+  async function addField(click: MouseEvent, field: "cc" | "bcc") {
     // The button sits in the label of "To", which would take the focus.
     click.preventDefault();
-    showCc = true;
+    showing[field] = true;
     await tick();
-    ccInput?.focus();
+    inputs[field]?.focus();
   }
 
   function startLink() {
@@ -153,12 +158,13 @@
   }
   // svelte-ignore state_referenced_locally
   let to = $state(formatRecipients(message.to));
+  /** The fields for copies, which show once they are wanted. */
   // svelte-ignore state_referenced_locally
-  let cc = $state(formatRecipients(message.cc));
+  let copies = $state({ cc: formatRecipients(message.cc), bcc: formatRecipients(message.bcc) });
   // svelte-ignore state_referenced_locally
-  let showCc = $state(Boolean(message.cc?.length));
+  let showing = $state({ cc: Boolean(message.cc?.length), bcc: Boolean(message.bcc?.length) });
   let toInput: HTMLInputElement | undefined = $state();
-  let ccInput: HTMLInputElement | undefined = $state();
+  let inputs: { cc?: HTMLInputElement; bcc?: HTMLInputElement } = $state({});
   // svelte-ignore state_referenced_locally
   let subject = $state(message.subject);
   let editor: HTMLDivElement | undefined = $state();
@@ -175,32 +181,37 @@
   let dropping = $state(false);
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-
+  /** The user changed something, files included. */
+  let touched = false;
 
   function current(): { message: OutgoingMessage; invalid: string[] } {
     const toList = parseRecipients(to);
-    const ccList = parseRecipients(cc);
+    const ccList = parseRecipients(copies.cc);
+    const bccList = parseRecipients(copies.bcc);
     return {
       message: {
         to: toList.recipients,
         cc: ccList.recipients,
+        bcc: bccList.recipients,
         subject,
         text: editor ? toText(editor.innerHTML) : message.text,
         html: editor?.textContent?.trim() ? editor.innerHTML : null,
         replyToEmail: message.replyToEmail ?? null,
       },
-      invalid: [...toList.invalid, ...ccList.invalid],
+      invalid: [...toList.invalid, ...ccList.invalid, ...bccList.invalid],
     };
   }
 
   async function save() {
     clearTimeout(timer);
+    touched = true;
     const saved = await dockpost.mail.saveDraft({ account: from, draft, message: current().message });
     draft = saved.id;
     status = t("compose.saved");
   }
 
   function changed() {
+    touched = true;
     status = "";
     clearTimeout(timer);
     timer = setTimeout(() => save().catch((e) => (error = errorMessage(e))), 1500);
@@ -249,6 +260,7 @@
   }
 
   async function detach(file: DraftFile) {
+    touched = true;
     try {
       files = await dockpost.mail.detach({ account: from, draft: draft!, file: file.id });
     } catch (e) {
@@ -274,7 +286,7 @@
       error = t("compose.invalid", { addresses: invalid.join(", ") });
       return;
     }
-    if (!next.to.length && !next.cc?.length) {
+    if (!next.to.length && !next.cc?.length && !next.bcc?.length) {
       error = t("compose.noRecipient");
       return;
     }
@@ -292,10 +304,15 @@
     }
   }
 
-  /** Saves the message as a draft and closes the form; false if saving failed, which leaves it open. */
+  /** Saves the message as a draft, unless the server has it as it is, and closes the form; false if saving failed, which leaves it open. */
   export async function close(): Promise<boolean> {
     await taking;
     try {
+      if (resumed && draft && !touched) {
+        await dockpost.mail.discardDraft({ account: from, draft, keepOnServer: true });
+        onclose({ unchanged: true });
+        return true;
+      }
       await save();
       onclose({ unplanned: Boolean(planned) });
       return true;
@@ -390,12 +407,16 @@
   <label for="compose-to">
     <span>{t("compose.to")}</span>
     <!-- Before the field, though shown after it: Tab goes from the address to the subject. -->
-    {#if !showCc}<button type="button" class="link cc" onclick={addCc}>{t("compose.cc")}</button>{/if}
+    {#each COPIES as field (field)}
+      {#if !showing[field]}<button type="button" class="link copy" onclick={(e) => addField(e, field)}>{t(`compose.${field}`)}</button>{/if}
+    {/each}
     <AddressInput {dockpost} id="compose-to" label={t("compose.to")} bind:input={toInput} bind:value={to} oninput={changed} />
   </label>
-  {#if showCc}
-    <label for="compose-cc"><span>{t("compose.cc")}</span><AddressInput {dockpost} id="compose-cc" label={t("compose.cc")} bind:input={ccInput} bind:value={cc} oninput={changed} /></label>
-  {/if}
+  {#each COPIES as field (field)}
+    {#if showing[field]}
+      <label for="compose-{field}"><span>{t(`compose.${field}`)}</span><AddressInput {dockpost} id="compose-{field}" label={t(`compose.${field}`)} bind:input={inputs[field]} bind:value={copies[field]} oninput={changed} /></label>
+    {/if}
+  {/each}
   <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
   <div class="toolbar" role="toolbar" aria-label={t("format")}>
     {#each FORMATS as f (f.id)}
@@ -468,7 +489,7 @@
     width: 56px;
     color: var(--muted);
   }
-  .cc {
+  .copy {
     order: 1;
   }
   input,

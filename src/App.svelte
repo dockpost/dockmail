@@ -28,7 +28,7 @@
   import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { type Held, isLater, takeBack } from "./later";
+  import { findDraft, type Held, isLater, takeBack } from "./later";
   import Menu, { type MenuItem } from "./Menu.svelte";
   import Unsubscribe from "./Unsubscribe.svelte";
 
@@ -56,8 +56,11 @@
   let drafts: Draft[] = $state([]);
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
-  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: EmailRef; sendAt?: string; unsigned?: boolean } | null =
+  /** The message being written; `resumes` is the server's draft it was until just now. */
+  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: EmailRef; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
     $state(null);
+  /** A draft from the server is being opened. */
+  let resuming = false;
   let composer: Compose | undefined = $state();
   let toast: { text: string; undo?: () => Promise<void> } | null = $state(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -184,8 +187,48 @@
 
   /** Opens a message; `all` chooses its conversation with it. */
   async function read(email: Email | null, all = false) {
+    if (email && isDraft(email)) return resume(email);
     // Another message closes the one being written; it is kept as a draft first.
     if (email && composing && !(await composer?.close())) return;
+    await show(email, all);
+  }
+
+  /** A draft on the server, which another device may have written. */
+  const isDraft = (email: Email) => email.mailboxes.includes(folderOf("drafts")?.id ?? "");
+
+  /** Goes on writing a draft from the server; if that fails, the user can at least read it. */
+  async function resume(email: Email) {
+    const ref = refOf(email);
+    // A double click brings the second one while the first is at it.
+    if (!ref || resuming || composing?.resumes === email.id) return;
+    resuming = true;
+    try {
+      if (composing && !(await composer?.close())) return;
+      const { id } = await dockpost.mail.editDraft(ref);
+      composing = { ...(await findDraft(dockpost, ref.account, id)), resumes: email.id };
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+      await show(email);
+    } finally {
+      resuming = false;
+    }
+  }
+
+  /** Goes on writing a draft on this device. */
+  async function write(draft: string) {
+    if (!open || composing?.draft === draft) return;
+    const { account } = open;
+    try {
+      // Closing may just have saved this one, so its text is read after that.
+      if (composing && !(await composer?.close())) return;
+      composing = await findDraft(dockpost, account, draft);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function show(email: Email | null, all = false) {
     reading = email;
     whole = all;
     picked = [];
@@ -242,7 +285,8 @@
 
   /** Opens the message in a window of its own. */
   function openWindow(email: Email | null) {
-    if (!email || !open) return;
+    // A draft is open for writing after the first click.
+    if (!email || !open || isDraft(email)) return;
     const { subject, from, to, receivedAt } = $state.snapshot(email);
     const data: MessageWindow = { account: open.account, email: email.id, subject, from, to, receivedAt };
     dockpost.shell.openWindow(subject || t("noSubject"), data).catch((e) => (error = errorMessage(e)));
@@ -549,7 +593,7 @@
   const elsewhere = (email: Email) =>
     open && !email.mailboxes.includes(open.mailbox) ? folders[open.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
 
-  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { draft?: string; forwarding?: EmailRef; unsigned?: boolean } = {}) {
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: EmailRef; unsigned?: boolean } = {}) {
     const account = open?.account ?? accounts[0]?.id;
     if (account) composing = { account, message, ...more };
   }
@@ -600,9 +644,10 @@
     compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", html, replyToEmail: email.id });
   }
 
-  function composed({ held, discarded, unplanned }: { held?: Held; discarded?: boolean; unplanned?: boolean }) {
+  function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: boolean; unplanned?: boolean; unchanged?: boolean }) {
     composing = null;
-    if (!held) notify(t(discarded ? "toast.discarded" : unplanned ? "toast.unplanned" : "toast.saved"));
+    if (unchanged) toast = null;
+    else if (!held) notify(t(discarded ? "toast.discarded" : unplanned ? "toast.unplanned" : "toast.saved"));
     else notify(held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending"), () => edit(held));
     void load();
   }
@@ -824,7 +869,7 @@
       <ul aria-label={t("drafts.local")}>
         {#each drafts as draft (draft.id)}
           <li>
-            <button onclick={() => compose(draft.message, { draft: draft.id })}>
+            <button onclick={() => write(draft.id)}>
               <span class="row">
                 <span class="from">
                   {t("drafts.to", { names: names(draft.message.to) || t("drafts.nobody") })}
@@ -926,6 +971,7 @@
           forwarding={composing.forwarding}
           planned={composing.sendAt}
           unsigned={composing.unsigned}
+          resumed={composing.resumes !== undefined}
           onclose={composed}
           move={detach}
         />
