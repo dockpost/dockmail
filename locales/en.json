@@ -67,6 +67,7 @@
   "compose": "New message",
   "compose.to": "To",
   "compose.cc": "Cc",
+  "compose.bcc": "Bcc",
   "compose.subject": "Subject",
   "compose.message": "Message",
   "compose.send": "Send",

@@ -18,7 +18,7 @@
     dockpost.mail
       .attachments(shown)
       .then((list) => {
-        if (shown === ref) attachments = list;
+        if (shown === ref) attachments = list.filter((a) => !a.embedded);
       })
       .catch((e) => (status = errorMessage(e)));
   });

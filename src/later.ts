@@ -37,12 +37,14 @@ export function fields(at: Date): { date: string; time: string } {
   };
 }
 
+/** A draft on this device, to go on writing it. */
+export async function findDraft(dockpost: Dockpost, account: string, id: string): Promise<{ account: string; draft: string; message: OutgoingMessage }> {
+  const found = (await dockpost.mail.drafts(account)).find((d) => d.id === id);
+  return { account, draft: id, message: found?.message ?? { to: [], subject: "", text: "" } };
+}
+
 /** Turns a message held back into a draft again. Fails if it is out already. */
-export async function takeBack(
-  dockpost: Dockpost,
-  { account, id, sendAt }: Held,
-): Promise<{ account: string; draft: string; message: OutgoingMessage; sendAt?: string }> {
+export async function takeBack(dockpost: Dockpost, { account, id, sendAt }: Held) {
   const { id: draft } = await dockpost.mail.editSend({ account, id });
-  const found = (await dockpost.mail.drafts(account)).find((d) => d.id === draft);
-  return { account, draft, sendAt, message: found?.message ?? { to: [], subject: "", text: "" } };
+  return { ...(await findDraft(dockpost, account, draft)), sendAt };
 }
