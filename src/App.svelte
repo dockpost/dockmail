@@ -29,7 +29,9 @@
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { findDraft, type Held, isLater, takeBack } from "./later";
+  import { printMessage } from "./print";
   import Menu, { type MenuItem } from "./Menu.svelte";
+  import Rules from "./Rules.svelte";
   import Unsubscribe from "./Unsubscribe.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
@@ -70,6 +72,8 @@
   let menu: { kind: "more" | "move" | "view"; x: number; y: number } | null = $state(null);
   /** The messages whose removal for good the user is asked about. */
   let removing: Email[] | null = $state(null);
+  /** The account whose rules for incoming mail are open; with `from`, a new one for that sender. */
+  let ruling: { account: Account; from?: string } | null = $state(null);
   /** The messages being dragged onto a folder. */
   let dragged: Email[] | null = $state(null);
   /** The messages picked in the list, by id; actions then apply to them, not to the open one. */
@@ -561,9 +565,38 @@
   function single(item: (label: string, id: string) => MenuItem): MenuItem[] {
     return [
       ...offered.map((action) => ({ label: action.title, run: () => handOver(action) })),
+      ...(reading?.from[0] && ruled(open?.account) ? [{ label: t("message.rule"), run: () => openRules(open?.account, reading?.from[0]?.email) }] : []),
+      item("message.print", "print"),
       item("message.window", "window"),
       item(focus ? "message.exitFocus" : "message.focus", "focus"),
     ];
+  }
+
+  const ruled = (account: string | undefined) => accounts.find((a) => a.id === account && a.features.includes("rules"));
+
+  /** Opens an account's rules for incoming mail: the open one's, or those of the first that has any. */
+  function openRules(id = open?.account, from?: string) {
+    const account = ruled(id) ?? accounts.find((a) => a.features.includes("rules"));
+    if (account) ruling = { account, from };
+    else error = t("rules.unsupported");
+  }
+
+  function print() {
+    const ref = reading && refOf(reading);
+    if (reading && ref && !chosen.length) printMessage(dockpost, ref, reading, recipients, message).catch((e) => (error = errorMessage(e)));
+  }
+
+  /** Shows the folders as they are after a change; one that is gone cannot stay open. */
+  async function foldersChanged(account: string, done: string) {
+    notify(done);
+    try {
+      await refreshCounts(account);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+    const gone = open?.account === account && !folders[account]?.some((f) => f.id === open?.mailbox);
+    const inbox = folders[account]?.find((f) => f.role === "inbox");
+    if (gone && inbox) await openFolder(account, inbox.id);
   }
 
   async function undo() {
@@ -692,10 +725,12 @@
     undo: { key: "Z", run: undo },
     "toggle-read": { key: "U", run: () => toggle("seen") },
     "toggle-flag": { key: "S", run: () => toggle("flagged") },
+    print: { key: "P", run: print },
+    rules: { key: "", run: () => openRules() },
     focus: { key: "F", run: () => (focus = !focus) },
   };
   const keys: Record<string, string> = { ArrowDown: "next", ArrowUp: "previous", Delete: "delete", Backspace: "delete" };
-  for (const [id, action] of Object.entries(actions)) keys[action.key.toLowerCase()] = id;
+  for (const [id, action] of Object.entries(actions)) if (action.key) keys[action.key.toLowerCase()] = id;
 
   function onkeydown(event: KeyboardEvent) {
     const free = open && !composing && !menu && !removing && !(event.target as Element).closest?.("input, textarea");
@@ -754,7 +789,7 @@
         .catch(() => {});
     const registerCommands = () => {
       void listActions();
-      const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), shortcut: a.key }));
+      const commands: Command[] = Object.entries(actions).map(([id, a]) => ({ id, title: t(`command.${id}`), ...(a.key && { shortcut: a.key }) }));
       dockpost.shell.commands(commands).catch((e) => (error = errorMessage(e)));
     };
     registerCommands();
@@ -815,6 +850,8 @@
       dragged = null;
       if (moving) void moveTo(folder, movedTo(folder), moving);
     }}
+    onchanged={foldersChanged}
+    onrules={openRules}
   />
 
   <section class="list" aria-label={t("list")}>
@@ -1043,6 +1080,10 @@
       <Button variant="primary" onclick={removeForGood}>{t("remove.confirm")}</Button>
     </div>
   </dialog>
+{/if}
+
+{#if ruling}
+  <Rules {dockpost} account={ruling.account} folders={folders[ruling.account.id] ?? []} from={ruling.from} onclose={() => (ruling = null)} />
 {/if}
 
 {#if toast}

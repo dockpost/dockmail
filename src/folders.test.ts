@@ -1,7 +1,7 @@
 import type { Mailbox } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { NO_SETTINGS, arrange, iconOf, moveBefore, siblings, tree } from "./folders";
+import { NO_SETTINGS, arrange, iconOf, isWithin, moveBefore, siblings, tree } from "./folders";
 
 const folder = (id: string, sortOrder: number, role: Mailbox["role"] = null, parent: string | null = null): Mailbox => ({
   id,
@@ -75,4 +75,13 @@ describe("folder arrangement", () => {
     expect(siblings(nested, NO_SETTINGS, nested[3]!)).toEqual(["inbox", "work"]);
     expect(siblings(nested, NO_SETTINGS, nested[2]!)).toEqual(["2026"]);
   });
+});
+
+it("finds a folder inside another at any depth, also when the server's folders go in circles", () => {
+  const at = (id: string, parent: string | null) => ({ id, name: id, parent, role: null, sortOrder: 0, total: 0, unread: 0 });
+  const folders = [at("a", null), at("b", "a"), at("c", "b"), at("x", "y"), at("y", "x")];
+
+  expect(isWithin(folders, "c", "a")).toBe(true);
+  expect(isWithin(folders, "a", "c")).toBe(false);
+  expect(isWithin(folders, "x", "a")).toBe(false);
 });

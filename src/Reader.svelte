@@ -6,6 +6,7 @@
   import Attachments from "./Attachments.svelte";
   import { type MessageWindow, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
+  import { printMessage } from "./print";
 
   /** One message, alone in a window of its own. */
   let { dockpost, message }: { dockpost: Dockpost; message: MessageWindow } = $props();
@@ -40,12 +41,15 @@
       .then((known) => (recipients = known))
       .catch(() => {});
 
+  const print = () => printMessage(dockpost, ref, message, recipients, rendered).catch((e) => (error = errorMessage(e)));
+
   void load();
   void loadRecipients();
 </script>
 
 <article aria-label={t("message")}>
   <header>
+    <span class="tools"><Button variant="quiet" onclick={print}>{t("message.print")}</Button></span>
     <h1>{message.subject || t("noSubject")}</h1>
     <p class="muted">{sender(message)}{senderAddress(message) && ` <${senderAddress(message)}>`} · {when(message.receivedAt)}</p>
     <Addressees to={recipients?.to ?? message.to ?? []} cc={recipients?.cc} />
@@ -73,6 +77,9 @@
   header {
     padding: 16px 20px 8px;
     border-bottom: 1px solid var(--line);
+  }
+  .tools {
+    float: right;
   }
   h1 {
     margin: 0 0 4px;
