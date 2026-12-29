@@ -34,10 +34,18 @@
 
   let { dockpost }: { dockpost: Dockpost } = $props();
 
+  /** Rows the list grows by, and the most one call returns. */
+  const PAGE = 100;
+  const MAX_PAGE = 500;
+
   let accounts: Account[] = $state([]);
   let folders: Record<string, Mailbox[]> = $state({});
   let open: { account: string; mailbox: string } | null = $state(null);
   let emails: Email[] = $state([]);
+  /** How many rows of the open folder the list asks for; its end asks for more. */
+  let shown = PAGE;
+  /** The folder has more rows than the list holds. */
+  let hasMore = $state(false);
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
   /** Whom the open message went to; null until the server said so, or if it cannot. */
@@ -114,7 +122,7 @@
         folders[account.id] = await dockpost.mail.mailboxes(account.id);
       }
       if (open) {
-        emails = await dockpost.mail.emails({ ...open, limit: 100, conversations: grouped });
+        await loadList(open);
         drafts = await dockpost.mail.drafts(open.account);
         outbox = await dockpost.mail.outbox(open.account);
       }
@@ -124,7 +132,44 @@
     }
   }
 
+  /** Fills the list with the folder's first `shown` rows, or leaves it if another folder opened meanwhile. */
+  // ponytail: fetches all rows again for each page more; pages of their own once lists of many thousands feel slow.
+  async function loadList(folder: { account: string; mailbox: string }) {
+    const [wanted, conversations] = [shown, grouped];
+    const found = new Map<string, Email>();
+    let more = true;
+    for (let offset = 0; more && offset < wanted; offset += MAX_PAGE) {
+      const limit = Math.min(MAX_PAGE, wanted - offset);
+      const page = await dockpost.mail.emails({ ...folder, offset, limit, conversations });
+      // Mail that arrives in between moves rows to the next page: each still counts once.
+      for (const email of page) found.set(email.id, email);
+      more = (conversations ? new Set(page.map((e) => e.thread)).size : page.length) === limit;
+    }
+    if (open?.account !== folder.account || open.mailbox !== folder.mailbox || shown !== wanted) return;
+    emails = [...found.values()];
+    hasMore = more;
+  }
+
+  async function showMore() {
+    if (!hasMore) return;
+    hasMore = false;
+    shown += PAGE;
+    await load();
+  }
+
+  /** Asks for more rows once the list's end comes near. */
+  function nearEnd(end: HTMLElement) {
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && void showMore(), {
+      root: end.closest(".list"),
+      rootMargin: "0px 0px 800px 0px",
+    });
+    observer.observe(end);
+    return { destroy: () => observer.disconnect() };
+  }
+
   async function openFolder(account: string, mailbox: string) {
+    shown = PAGE;
+    hasMore = false;
     open = { account, mailbox };
     foldersOpen = false;
     reading = null;
@@ -866,6 +911,7 @@
         </li>
       {/each}
     </ul>
+    {#if hasMore}<div class="end" use:nearEnd></div>{/if}
   </section>
 
   <article aria-label={t("message")}>
@@ -999,6 +1045,9 @@
   }
   .entry {
     position: relative;
+  }
+  .end {
+    height: 1px;
   }
   .messages {
     margin: 0;
