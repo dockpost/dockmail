@@ -258,5 +258,8 @@
   "rules.and": "ve",
   "rules.moves": "Taşı: {name}",
   "rules.marksRead": "Okundu olarak işaretle",
-  "rules.folderGone": "artık var olmayan bir klasör"
+  "rules.folderGone": "artık var olmayan bir klasör",
+  "list.onlyUnread": "Yalnızca okunmamış",
+  "list.onlyFlagged": "Yalnızca bayraklı",
+  "list.showAll": "Tümünü göster"
 }

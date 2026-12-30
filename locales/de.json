@@ -258,5 +258,8 @@
   "rules.and": "und",
   "rules.moves": "Verschieben nach {name}",
   "rules.marksRead": "Als gelesen markieren",
-  "rules.folderGone": "einem Ordner, den es nicht mehr gibt"
+  "rules.folderGone": "einem Ordner, den es nicht mehr gibt",
+  "list.onlyUnread": "Nur ungelesene",
+  "list.onlyFlagged": "Nur markierte",
+  "list.showAll": "Alle zeigen"
 }

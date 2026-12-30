@@ -259,5 +259,8 @@
   "rules.and": "e",
   "rules.moves": "Mover para {name}",
   "rules.marksRead": "Marcar como lida",
-  "rules.folderGone": "uma pasta que não existe mais"
+  "rules.folderGone": "uma pasta que não existe mais",
+  "list.onlyUnread": "Só não lidas",
+  "list.onlyFlagged": "Só sinalizadas",
+  "list.showAll": "Mostrar todas"
 }

@@ -269,5 +269,8 @@
   "rules.and": "и",
   "rules.moves": "Переместить в {name}",
   "rules.marksRead": "Отметить как прочитанное",
-  "rules.folderGone": "папка, которой больше нет"
+  "rules.folderGone": "папка, которой больше нет",
+  "list.onlyUnread": "Только непрочитанные",
+  "list.onlyFlagged": "Только с флажком",
+  "list.showAll": "Показать все"
 }

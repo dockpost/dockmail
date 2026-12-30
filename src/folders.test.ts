@@ -21,8 +21,8 @@ describe("folder arrangement", () => {
     expect(withInboxNamed(folders, "Posteingang").map((f) => f.name)).toEqual(["trash", "Posteingang", "work"]);
   });
 
-  it("follows the server's order until the user names one", () => {
-    expect(ids(arrange(folders, NO_SETTINGS))).toEqual(["inbox", "work", "trash"]);
+  it("puts the standard folders first, then follows the server's order", () => {
+    expect(ids(arrange([...folders, folder("away", 4)], NO_SETTINGS))).toEqual(["inbox", "trash", "away", "work"]);
   });
 
   it("puts the user's order first and new folders after it", () => {

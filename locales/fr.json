@@ -259,5 +259,8 @@
   "rules.and": "et",
   "rules.moves": "Déplacer vers {name}",
   "rules.marksRead": "Marquer comme lu",
-  "rules.folderGone": "un dossier qui n'existe plus"
+  "rules.folderGone": "un dossier qui n'existe plus",
+  "list.onlyUnread": "Non lus uniquement",
+  "list.onlyFlagged": "Avec drapeau uniquement",
+  "list.showAll": "Tout afficher"
 }

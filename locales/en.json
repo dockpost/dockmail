@@ -258,5 +258,8 @@
   "rules.and": "and",
   "rules.moves": "Move to {name}",
   "rules.marksRead": "Mark as read",
-  "rules.folderGone": "a folder that is no longer there"
+  "rules.folderGone": "a folder that is no longer there",
+  "list.onlyUnread": "Only unread",
+  "list.onlyFlagged": "Only flagged",
+  "list.showAll": "Show all"
 }

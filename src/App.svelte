@@ -22,11 +22,11 @@
   import { formatRecipients, hue, initials } from "./addresses";
   import { answerTo, prefixed, quote } from "./answer";
   import Attachments from "./Attachments.svelte";
-  import Compose, { type Forwarded } from "./Compose.svelte";
+  import Compose, { type Forwarded, type Late } from "./Compose.svelte";
   import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
   import Folders from "./Folders.svelte";
-  import { withInboxNamed } from "./folders";
-  import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
+  import { arrange, NO_SETTINGS, withInboxNamed } from "./folders";
+  import { type ComposeWindow, inList, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { findDraft, type Held, isLater, takeBack } from "./later";
@@ -73,8 +73,10 @@
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
   /** The message being written; `resumes` is the server's draft it was until just now. */
-  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: Forwarded; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
+  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: Forwarded; late?: Late; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
     $state(null);
+  /** The original for an answer is on its way, and takes a moment. */
+  let preparing = $state(false);
   /** A draft from the server is being opened. */
   let resuming = false;
   let composer: Compose | undefined = $state();
@@ -106,6 +108,10 @@
 
   /** Whether the user wants conversations in the list; drafts are always on their own. */
   let grouping = $state(true);
+  /** Set while the open folder's list shows only such messages. */
+  let filter: "unread" | "flagged" | null = $state(null);
+  /** The start of this day, for the times in the list. */
+  let today = $state(new Date().setHours(0, 0, 0, 0));
   /** The conversations open in the list, by key. */
   let expanded: string[] = $state([]);
   /** Whether the conversation of the open message is chosen, not just that message. */
@@ -195,13 +201,15 @@
 
   /** Fills the list anew, or leaves it if another folder opened meanwhile. */
   async function loadList(folder: { account: string; mailbox: string }) {
-    const wanted = shown;
+    // ponytail: a filter reads the whole folder from the device; one in the core once that feels slow.
+    const rowsWanted = () => (filter ? Infinity : shown);
+    const wanted = rowsWanted();
     const [list, saved, waiting] = await Promise.all([
       fetchList(folder, wanted),
       dockpost.mail.drafts(folder.account),
       dockpost.mail.outbox(folder.account),
     ]);
-    if (open?.account !== folder.account || open.mailbox !== folder.mailbox || shown !== wanted) return;
+    if (open?.account !== folder.account || open.mailbox !== folder.mailbox || rowsWanted() !== wanted) return;
     [emails, hasMore, drafts, outbox] = [list.emails, list.more, saved, waiting];
     loading = false;
   }
@@ -238,8 +246,9 @@
   /** Shows a folder at once, with the messages it had when last left, and then loads it anew. */
   async function openFolder(account: string, mailbox: string) {
     // One page is kept, so that coming back does not have to draw all that was scrolled to.
-    const page = rows.slice(0, PAGE).flatMap((r) => r.all);
-    if (open && !loading) left.set(keyOfFolder(open), { emails: page, hasMore: hasMore || rows.length > PAGE, drafts, outbox });
+    const page = allRows.slice(0, PAGE).flatMap((r) => r.all);
+    if (open && !loading) left.set(keyOfFolder(open), { emails: page, hasMore: hasMore || allRows.length > PAGE, drafts, outbox });
+    filter = null;
     const kept = left.get(keyOfFolder({ account, mailbox }));
     if (open?.account !== account) [drafts, outbox] = [kept?.drafts ?? [], kept?.outbox ?? []];
     [emails, hasMore, loading] = [kept?.emails ?? [], kept?.hasMore ?? false, !kept];
@@ -359,11 +368,19 @@
       if (reading?.id !== email.id) return;
       message = rendered;
       if (!rendered) error = t("message.gone");
+      else loadAhead();
     } catch (e) {
       error = errorMessage(e);
     } finally {
       if (reading?.id === email.id) fetching = false;
     }
+  }
+
+  /** Has the device keep the text of the next message, so that it opens without waiting. That marks nothing as read and loads no images. */
+  function loadAhead() {
+    const next = entries[entries.findIndex((e) => e.key === current) + 1];
+    const ref = next && !isDraft(next.email) && refOf(next.email);
+    if (ref) dockpost.mail.content(ref).catch(() => {});
   }
 
   /** Shows the message being read with its remote images, this once. */
@@ -436,6 +453,15 @@
     const row = rows.find((r) => r.all.some((e) => e.id === reading?.id));
     whole = on && row !== undefined && row.all.length > 1 && row.lead.id === reading?.id;
     if (reading) anchor = reach = keyOf(reading, whole);
+  }
+
+  /** Shows only such messages of the open folder, or all of them again. */
+  async function showOnly(wanted: typeof filter) {
+    filter = filter === wanted ? null : wanted;
+    picked = [];
+    shown = PAGE;
+    loading = filter !== null && hasMore && rows.length === 0;
+    await load();
   }
 
   async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
@@ -692,14 +718,19 @@
   }
 
   function menuItems({ kind, x, y, aim }: NonNullable<typeof menu>): MenuItem[] {
-    if (kind === "view") return [{ label: t("list.group"), checked: grouping, run: () => group(!grouping) }];
+    if (kind === "view") {
+      return [
+        { label: t("list.group"), checked: grouping, run: () => group(!grouping) },
+        { label: t("list.onlyUnread"), checked: filter === "unread", run: () => showOnly("unread"), apart: true },
+        { label: t("list.onlyFlagged"), checked: filter === "flagged", run: () => showOnly("flagged") },
+      ];
+    }
     const emails = aim?.emails ?? targets();
     if (!emails.length || !open) return [];
     if (kind === "move") {
       const { mailbox } = open;
       // ponytail: the server's order, flat; the user's own arrangement lives in Folders.svelte.
-      return [...(folders[open.account] ?? [])]
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      return arrange(folders[open.account] ?? [], NO_SETTINGS)
         .filter((f) => f.id !== mailbox && f.role !== "drafts" && f.role !== "sent")
         .map((f) => ({ label: f.name, run: () => moveTo(f, movedTo(f), emails) }));
     }
@@ -783,7 +814,13 @@
   const chosen = $derived(listed.filter((e) => picked.includes(e.id)));
 
   const grouped = $derived(grouping && role() !== "drafts");
-  const rows = $derived.by(() => rowsOf(listed, open?.mailbox ?? "", grouped));
+  const allRows = $derived.by(() => rowsOf(listed, open?.mailbox ?? "", grouped));
+  // The open message stays until the user turns to another, also once it is read.
+  const rows = $derived(
+    filter
+      ? allRows.filter((r) => r.here.some((e) => (filter === "unread" ? !e.flags.seen : e.flags.flagged)) || r.all.some((e) => e.id === reading?.id))
+      : allRows,
+  );
   const entries = $derived(entriesOf(rows, expanded));
   /** The key of the list entry that is open. */
   const current = $derived(reading && keyOf(reading, whole));
@@ -796,7 +833,7 @@
   const elsewhere = (email: Email) =>
     open && !email.mailboxes.includes(open.mailbox) ? folders[open.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
 
-  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: Forwarded; unsigned?: boolean } = {}) {
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: Forwarded; late?: Late; unsigned?: boolean } = {}) {
     const account = open?.account ?? accounts[0]?.id;
     if (account) composing = { account, message, ...more };
   }
@@ -815,20 +852,32 @@
     const wasOpen = reading?.id === email.id;
     if (wasOpen) notice();
     let known = wasOpen ? recipients : null;
+    const original = dockpost.mail
+      .content(ref)
+      .then((content) => {
+        if (!content) error = t("message.gone");
+        return content;
+      })
+      .catch((e) => {
+        error = errorMessage(e);
+        return null;
+      });
+    // Whom an answer to all goes to, and what is forwarded, must be known first.
     let content = null;
-    try {
-      if (kind !== "reply") known ??= await dockpost.mail.recipients(ref);
-      if (kind === "all" && !known) {
-        error = t("message.replyAllUnknown");
-        return;
+    if (kind !== "reply") {
+      const slow = setTimeout(() => (preparing = true), 150);
+      try {
+        known ??= await dockpost.mail.recipients(ref);
+        if (kind === "all" && !known) error = t("message.replyAllUnknown");
+        if (kind === "forward") content = await original;
+      } catch (e) {
+        error = errorMessage(e);
+      } finally {
+        clearTimeout(slow);
+        preparing = false;
       }
-      content = await dockpost.mail.content(ref);
-      if (!content) error = t("message.gone");
-    } catch (e) {
-      error = errorMessage(e);
+      if (!(kind === "all" ? known : content) || composing || (wasOpen && reading?.id !== email.id)) return;
     }
-    // An answer can do without the original, a forwarded message cannot.
-    if ((!content && kind !== "reply") || composing || (wasOpen && reading?.id !== email.id)) return;
     const date = when(email.receivedAt);
     if (kind === "forward") {
       const intro = [
@@ -843,9 +892,14 @@
       return;
     }
     const intro = [t("reply.intro", { when: date, sender: sender(email) })];
-    const html = quote(intro, content) || null;
     const subject = prefixed(email.subject, "Re:", /^(re|aw):/i);
-    compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", html, replyToEmail: email.id });
+    const address = me;
+    const late: Late = {
+      quote: original.then((content) => quote(intro, content)),
+      // The sender may want answers elsewhere, which only the server knows.
+      to: known ? undefined : dockpost.mail.recipients(ref).then((known) => answerTo(email, known, address, false).to).catch(() => null),
+    };
+    compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", replyToEmail: email.id }, { late });
   }
 
   function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: boolean; unplanned?: boolean; unchanged?: boolean }) {
@@ -972,6 +1026,7 @@
       }
       void load();
     });
+    const clock = setInterval(() => (today = new Date().setHours(0, 0, 0, 0)), 60_000);
     const offProgress = dockpost.on("mail.progress", () => void load());
     const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
     // A search result: its folder, with the message open, even if the list's first page lacks it.
@@ -990,6 +1045,7 @@
       composing = { account: data.account, draft: data.draft, message: data.message, sendAt: data.sendAt };
     });
     return () => {
+      clearInterval(clock);
       offWindow();
       offShow();
       offSync();
@@ -1064,6 +1120,12 @@
         <span class="narrow"><Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button></span>
       </span>
     </div>
+    {#if filter}
+      <p class="filter" role="status">
+        {t(filter === "unread" ? "list.onlyUnread" : "list.onlyFlagged")}
+        <Button variant="quiet" onclick={() => showOnly(null)}>{t("list.showAll")}</Button>
+      </p>
+    {/if}
     {#if chosen.length}
       <div class="picked" role="toolbar" aria-label={t("list.picked", { count: chosen.length })}>
         <strong role="status">{t("list.picked", { count: chosen.length })}</strong>
@@ -1155,7 +1217,8 @@
                     <span class="meta">
                       {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
                       {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
-                      <time>{when(email.receivedAt)}</time>
+                      {#if all.some((e) => e.hasAttachment)}<span class="clip" role="img" aria-label={t("attachments")} title={t("attachments")}><Icon name="paperclip" size={12} /></span>{/if}
+                      <time>{inList(email.receivedAt, today)}</time>
                     </span>
                   </span>
                   <span class="subject">{email.subject || t("noSubject")}</span>
@@ -1189,7 +1252,8 @@
                           <span class="meta">
                             {#if place}<span class="place">{place}</span>{/if}
                             {#if !one.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
-                            <time>{when(one.receivedAt)}</time>
+                            {#if one.hasAttachment}<span class="clip" role="img" aria-label={t("attachments")} title={t("attachments")}><Icon name="paperclip" size={12} /></span>{/if}
+                            <time>{inList(one.receivedAt, today)}</time>
                           </span>
                         </span>
                         <span class="preview">{one.preview}</span>
@@ -1216,6 +1280,7 @@
           draft={composing.draft}
           message={composing.message}
           forwarding={composing.forwarding}
+          late={composing.late}
           planned={composing.sendAt}
           unsigned={composing.unsigned}
           resumed={composing.resumes !== undefined}
@@ -1223,6 +1288,8 @@
           move={detach}
         />
       {/key}
+    {:else if preparing}
+      <Placeholder label={t("message.loading")} lines={7} />
     {:else if chosen.length}
       <p class="muted empty">{t("list.picked", { count: chosen.length })}</p>
     {:else if reading}
@@ -1717,5 +1784,18 @@
     background: none;
     color: inherit;
     cursor: pointer;
+  }
+  .filter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding: 4px 8px 4px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .clip {
+    display: inline-flex;
+    color: var(--muted);
   }
 </style>

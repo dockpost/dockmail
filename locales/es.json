@@ -259,5 +259,8 @@
   "rules.and": "y",
   "rules.moves": "Mover a {name}",
   "rules.marksRead": "Marcar como leído",
-  "rules.folderGone": "una carpeta que ya no existe"
+  "rules.folderGone": "una carpeta que ya no existe",
+  "list.onlyUnread": "Solo no leídos",
+  "list.onlyFlagged": "Solo con marca",
+  "list.showAll": "Mostrar todos"
 }
