@@ -258,5 +258,8 @@
   "rules.and": "en",
   "rules.moves": "Verplaatsen naar {name}",
   "rules.marksRead": "Markeren als gelezen",
-  "rules.folderGone": "een map die niet meer bestaat"
+  "rules.folderGone": "een map die niet meer bestaat",
+  "list.onlyUnread": "Alleen ongelezen",
+  "list.onlyFlagged": "Alleen gemarkeerd",
+  "list.showAll": "Alles tonen"
 }

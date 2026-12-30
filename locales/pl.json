@@ -269,5 +269,8 @@
   "rules.and": "i",
   "rules.moves": "Przenieś do {name}",
   "rules.marksRead": "Oznacz jako przeczytane",
-  "rules.folderGone": "folder, który już nie istnieje"
+  "rules.folderGone": "folder, który już nie istnieje",
+  "list.onlyUnread": "Tylko nieprzeczytane",
+  "list.onlyFlagged": "Tylko oflagowane",
+  "list.showAll": "Pokaż wszystkie"
 }

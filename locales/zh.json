@@ -257,5 +257,8 @@
   "rules.and": "且",
   "rules.moves": "移动到“{name}”",
   "rules.marksRead": "标为已读",
-  "rules.folderGone": "一个已不存在的文件夹"
+  "rules.folderGone": "一个已不存在的文件夹",
+  "list.onlyUnread": "仅未读",
+  "list.onlyFlagged": "仅已加旗标",
+  "list.showAll": "显示全部"
 }

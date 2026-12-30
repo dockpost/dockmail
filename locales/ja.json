@@ -257,5 +257,8 @@
   "rules.and": "かつ",
   "rules.moves": "{name} へ移動",
   "rules.marksRead": "既読にする",
-  "rules.folderGone": "もう存在しないフォルダー"
+  "rules.folderGone": "もう存在しないフォルダー",
+  "list.onlyUnread": "未読のみ",
+  "list.onlyFlagged": "フラグ付きのみ",
+  "list.showAll": "すべて表示"
 }

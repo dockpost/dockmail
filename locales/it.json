@@ -259,5 +259,8 @@
   "rules.and": "e",
   "rules.moves": "Sposta in {name}",
   "rules.marksRead": "Segna come letto",
-  "rules.folderGone": "una cartella che non esiste più"
+  "rules.folderGone": "una cartella che non esiste più",
+  "list.onlyUnread": "Solo da leggere",
+  "list.onlyFlagged": "Solo contrassegnati",
+  "list.showAll": "Mostra tutti"
 }

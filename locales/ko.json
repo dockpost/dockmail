@@ -257,5 +257,8 @@
   "rules.and": "및",
   "rules.moves": "{name} 폴더로 이동",
   "rules.marksRead": "읽음으로 표시",
-  "rules.folderGone": "더 이상 없는 폴더"
+  "rules.folderGone": "더 이상 없는 폴더",
+  "list.onlyUnread": "읽지 않은 메일만",
+  "list.onlyFlagged": "플래그 지정한 메일만",
+  "list.showAll": "모두 보기"
 }

@@ -31,9 +31,13 @@ export const iconOf = (folder: Mailbox, settings: FolderSettings): IconName =>
 export const withInboxNamed = (folders: readonly Mailbox[], name: string): Mailbox[] =>
   folders.map((f) => (f.role === "inbox" ? { ...f, name } : f));
 
-/** The folders in the user's order; folders it does not name yet follow in the server's order. */
+/** The folders every mailbox has, in the order they come before all others. */
+const STANDARD: Mailbox["role"][] = ["inbox", "drafts", "sent", "archive", "junk", "trash"];
+
+/** The folders in the user's order; those it does not name yet follow, the standard ones first, then in the server's order. */
 export function arrange(folders: readonly Mailbox[], settings: FolderSettings): Mailbox[] {
-  const server = [...folders].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  const rank = ({ role }: Mailbox) => (STANDARD.includes(role) ? STANDARD.indexOf(role) : STANDARD.length);
+  const server = [...folders].sort((a, b) => rank(a) - rank(b) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   const position = (folder: Mailbox) => {
     const mine = settings.order.indexOf(folder.id);
     return mine === -1 ? settings.order.length + server.indexOf(folder) : mine;

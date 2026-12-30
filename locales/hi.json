@@ -258,5 +258,8 @@
   "rules.and": "और",
   "rules.moves": "{name} में ले जाएँ",
   "rules.marksRead": "पढ़ा हुआ चिह्नित करें",
-  "rules.folderGone": "ऐसा फ़ोल्डर जो अब मौजूद नहीं है"
+  "rules.folderGone": "ऐसा फ़ोल्डर जो अब मौजूद नहीं है",
+  "list.onlyUnread": "केवल अपठित",
+  "list.onlyFlagged": "केवल फ़्लैग किए गए",
+  "list.showAll": "सभी दिखाएँ"
 }

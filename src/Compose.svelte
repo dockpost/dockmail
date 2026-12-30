@@ -1,8 +1,14 @@
 <script module lang="ts">
-  import type { EmailRef } from "@dockpost/sdk";
+  import type { EmailRef, Recipient } from "@dockpost/sdk";
 
   /** An email being forwarded, and whether it is known to bring attachments. */
   export type Forwarded = EmailRef & { attached?: boolean };
+
+  /** What an answer still waits for when its form opens: the original to quote, empty if there is none, and better addressees. */
+  export interface Late {
+    quote: Promise<string>;
+    to?: Promise<Recipient[] | null>;
+  }
 </script>
 
 <script lang="ts">
@@ -16,6 +22,7 @@
   import { type ComposeWindow, fileSize, time, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import Placeholder from "./Placeholder.svelte";
   import { fields, type Held, suggestions, UNDO_MS } from "./later";
 
   let {
@@ -24,6 +31,7 @@
     draft = $bindable(),
     message,
     forwarding,
+    late,
     planned,
     unsigned = false,
     resumed = false,
@@ -36,6 +44,8 @@
     message: OutgoingMessage;
     /** The email being forwarded, whose attachments go along. */
     forwarding?: Forwarded;
+    /** Added to the form as it arrives. */
+    late?: Late;
     /** The time the message was planned for before it was taken back to be edited. */
     planned?: string;
     /** Leaves out the signature, such as in a message to a machine. */
@@ -72,6 +82,7 @@
     // Not `autofocus`: Svelte skips it while the button that opened the form has the focus.
     (to ? editor : toInput)?.focus();
     if (forwarding) taking = takeFiles(forwarding);
+    if (late) arriving = takeLate(late);
     // On Linux the files dropped on the window wait in the core.
     return dockpost.on("filesDropped", () => {
       dropping = false;
@@ -94,6 +105,27 @@
       editor.firstChild!.after(line(), element);
     }
     if (signed || text) signed = { element, text };
+  }
+
+  /** Settles once all of `late` is in the form. */
+  let arriving: Promise<unknown> | undefined;
+
+  /** Puts in what arrives after the form opened; what the user wrote or chose meanwhile stays. */
+  function takeLate({ quote, to: addressees }: Late) {
+    const slow = setTimeout(() => (quoting = true), 150);
+    const offered = to;
+    const quoted = quote.then((html) => {
+      clearTimeout(slow);
+      quoting = false;
+      if (!html || !editor) return;
+      // At the end, which leaves the cursor and the text above alone.
+      editor.insertAdjacentHTML("beforeend", html);
+      if (draft) changed();
+    });
+    const addressed = addressees?.then((list) => {
+      if (list && to === offered) to = formatRecipients(list);
+    });
+    return Promise.all([quoted, addressed]);
   }
 
   /** Settles once a forwarded email's attachments are in the draft. */
@@ -184,6 +216,8 @@
   let busy = $state(false);
   /** The forwarded message's attachments are on their way into the draft. */
   let takingFiles = $state(false);
+  /** The original to quote is on its way, and takes a moment. */
+  let quoting = $state(false);
   /** The time to send at, while the user chooses one. */
   // svelte-ignore state_referenced_locally
   let later: { date: string; time: string } | null = $state(planned ? fields(new Date(planned)) : null);
@@ -291,6 +325,12 @@
   /** Sends the message, after the seconds in which that can be undone, or at `at`. */
   async function send(at?: Date) {
     if (busy) return;
+    // Without the quote or the right addressee, it would not be the answer the form promised.
+    busy = true;
+    await arriving;
+    busy = false;
+    // Closed meanwhile.
+    if (!editor) return;
     const { message: next, invalid } = current();
     if (invalid.length) {
       error = t("compose.invalid", { addresses: invalid.join(", ") });
@@ -314,6 +354,7 @@
     }
   }
 
+  // ponytail: an answer closed before the original came is kept without the quote.
   /** Saves the message as a draft, unless the server has it as it is, and closes the form; false if saving failed, which leaves it open. */
   export async function close(): Promise<boolean> {
     await taking;
@@ -335,6 +376,8 @@
   async function moveAway() {
     if (!move) return;
     busy = true;
+    await arriving;
+    if (!editor) return;
     try {
       await save();
       await move.to({ kind: "compose", account: from, draft, message: current().message, sendAt: planned });
@@ -439,6 +482,7 @@
     <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
   <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
+  {#if quoting}<Placeholder label={t("message.loading")} lines={3} />{/if}
   {#if files.length || takingFiles}
     <ul aria-label={t("attachments")}>
       {#if takingFiles}<li class="taking" role="status">{t("compose.takingFiles")}</li>{/if}
