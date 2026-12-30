@@ -463,25 +463,44 @@
     loaded[account] = await dockpost.mail.mailboxes(account);
   }
 
-  /** Marks every unread message in a folder as read, a page at a time. */
-  async function markFolderRead(account: string, mailbox: string) {
-    const PAGE = 500;
+  /** Sets a flag on many messages: shown at once, and the server follows. */
+  async function mark(account: string, ids: string[], flags: { seen?: boolean; flagged?: boolean }) {
+    const marked = new Set(ids);
+    const kept = [...left].filter(([key]) => JSON.parse(key)[0] === account).flatMap(([, folder]) => folder.emails);
+    for (const email of [...(open?.account === account ? emails : []), ...(reading ? [reading] : []), ...kept]) {
+      if (marked.has(email.id)) Object.assign(email.flags, flags);
+    }
+    const told = dockpost.mail.mark({ account, emails: ids, ...flags });
     try {
-      // ponytail: one update per message; a bulk call in the core once folders hold thousands unread.
-      for (let offset = 0; ; offset += PAGE) {
-        const page = await dockpost.mail.emails({ account, mailbox, offset, limit: PAGE });
-        for (const email of page) {
-          if (!email.flags.seen) await dockpost.mail.update({ account, email: email.id, seen: true });
-        }
-        if (page.length < PAGE) break;
+      // The device counts them at once; the server may take its time.
+      await Promise.all([told, refreshCounts(account)]);
+    } catch (e) {
+      toast = null;
+      error = errorMessage(e);
+      // Those that were refused show as before.
+      await load();
+    }
+  }
+
+  /** Marks every unread message in a folder as read. */
+  async function markFolderRead(account: string, mailbox: string) {
+    const folder = loaded[account]?.find((f) => f.id === mailbox);
+    if (folder) folder.unread = 0;
+    if (open?.account === account && open.mailbox === mailbox) unnoticed = false;
+    const unread: string[] = [];
+    try {
+      for (let offset = 0; ; offset += MAX_PAGE) {
+        const page = await dockpost.mail.emails({ account, mailbox, offset, limit: MAX_PAGE });
+        unread.push(...page.filter((e) => !e.flags.seen).map((e) => e.id));
+        if (page.length < MAX_PAGE) break;
       }
-      const name = folders[account]?.find((f) => f.id === mailbox)?.name ?? "";
-      notify(t("toast.markedRead", { name }));
     } catch (e) {
       error = errorMessage(e);
+      return refreshCounts(account);
     }
-    await refreshCounts(account);
-    if (open?.account === account && open.mailbox === mailbox) await load();
+    if (!unread.length) return refreshCounts(account);
+    notify(t("toast.markedRead", { name: folders[account]?.find((f) => f.id === mailbox)?.name ?? "" }), () => mark(account, unread, { seen: false }));
+    await mark(account, unread, { seen: true });
   }
 
   /** The picked messages in the list's order, or else the open conversation or message: what an action applies to. */
@@ -529,13 +548,8 @@
   async function toggle(flag: "seen" | "flagged", emails = targets()) {
     if (emails.some((e) => e.id === reading?.id)) unnoticed = false;
     const on = !emails.every((e) => e.flags[flag]);
-    try {
-      await Promise.all(emails.filter((e) => e.flags[flag] !== on).map((e) => setFlags(e, { [flag]: on })));
-    } catch (e) {
-      error = errorMessage(e);
-      // The refusal may have been another message's: the device knows which.
-      await load();
-    }
+    const ids = emails.filter((e) => e.flags[flag] !== on).map((e) => e.id);
+    if (open) await mark(open.account, ids, { [flag]: on });
   }
 
   function notify(text: string, undo?: () => Promise<void>) {
