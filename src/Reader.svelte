@@ -6,6 +6,7 @@
   import Attachments from "./Attachments.svelte";
   import { type MessageWindow, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
+  import Placeholder from "./Placeholder.svelte";
   import { printMessage } from "./print";
 
   /** One message, alone in a window of its own. */
@@ -65,6 +66,8 @@
   {/if}
   {#if rendered}
     <iframe src={rendered.url} title={t("message.body")} sandbox="" referrerpolicy="no-referrer"></iframe>
+  {:else if !error}
+    <Placeholder label={t("message.loading")} lines={7} />
   {/if}
 </article>
 
