@@ -1566,6 +1566,8 @@
   }
   .empty {
     margin: auto;
+    padding: 0 24px;
+    text-align: center;
   }
   .error {
     color: #c2362f;
