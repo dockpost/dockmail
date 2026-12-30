@@ -46,6 +46,9 @@
   let emails: Email[] = $state([]);
   /** How many rows of the open folder the list asks for; its end asks for more. */
   let shown = PAGE;
+  /** Counts the folders opened, so that the last one clicked wins. */
+  let opening = 0;
+  let listElement: HTMLElement | undefined = $state();
   /** The folder has more rows than the list holds. */
   let hasMore = $state(false);
   let reading: Email | null = $state(null);
@@ -139,10 +142,10 @@
     }
   }
 
-  /** Fills the list with the folder's first `shown` rows, or leaves it if another folder opened meanwhile. */
+  /** The first `wanted` rows of a folder, and whether it has more. */
   // ponytail: fetches all rows again for each page more; pages of their own once lists of many thousands feel slow.
-  async function loadList(folder: { account: string; mailbox: string }) {
-    const [wanted, conversations] = [shown, grouped];
+  async function fetchList(folder: { account: string; mailbox: string }, wanted: number) {
+    const conversations = grouping && roleOf(folder) !== "drafts";
     const found = new Map<string, Email>();
     let more = true;
     for (let offset = 0; more && offset < wanted; offset += MAX_PAGE) {
@@ -152,9 +155,16 @@
       for (const email of page) found.set(email.id, email);
       more = (conversations ? new Set(page.map((e) => e.thread)).size : page.length) === limit;
     }
+    return { emails: [...found.values()], more };
+  }
+
+  /** Fills the list anew, or leaves it if another folder opened meanwhile. */
+  async function loadList(folder: { account: string; mailbox: string }) {
+    const wanted = shown;
+    const list = await fetchList(folder, wanted);
     if (open?.account !== folder.account || open.mailbox !== folder.mailbox || shown !== wanted) return;
-    emails = [...found.values()];
-    hasMore = more;
+    emails = list.emails;
+    hasMore = list.more;
   }
 
   async function showMore() {
@@ -174,9 +184,22 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  async function openFolder(account: string, mailbox: string) {
+  /** Shows a folder once its list is there, so none is empty in between; false if it failed or another was opened since. */
+  async function openFolder(account: string, mailbox: string): Promise<boolean> {
+    const turn = ++opening;
+    try {
+      const [list, saved, waiting] = await Promise.all([
+        fetchList({ account, mailbox }, PAGE),
+        dockpost.mail.drafts(account),
+        dockpost.mail.outbox(account),
+      ]);
+      if (turn !== opening) return false;
+      [emails, hasMore, drafts, outbox] = [list.emails, list.more, saved, waiting];
+    } catch (e) {
+      if (turn === opening) loadError = errorMessage(e);
+      return false;
+    }
     shown = PAGE;
-    hasMore = false;
     open = { account, mailbox };
     foldersOpen = false;
     reading = null;
@@ -184,7 +207,11 @@
     expanded = [];
     message = null;
     recipients = null;
+    await tick();
+    listElement?.scrollTo(0, 0);
+    // A sync may have ended while the list was on its way.
     await load();
+    return turn === opening;
   }
 
   const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
@@ -610,7 +637,8 @@
     }
   }
 
-  const role = () => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.role : null);
+  const roleOf = (folder: { account: string; mailbox: string }) => folders[folder.account]?.find((f) => f.id === folder.mailbox)?.role;
+  const role = () => (open ? roleOf(open) : null);
   const title = $derived.by(() => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.name : null) ?? t("folders"));
   const localDraftIds = $derived(new Set([...drafts, ...outbox].map((d) => d.remoteId)));
   const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
@@ -809,7 +837,7 @@
       const mailbox = data.email.mailboxes[0];
       if (!mailbox || (composing && !(await composer?.close()))) return;
       focus = false;
-      await openFolder(data.account, mailbox);
+      if (!(await openFolder(data.account, mailbox))) return;
       await read(emails.find((e) => e.id === data.email.id) ?? data.email);
     });
     // A compose window docked again: the message goes on here.
@@ -854,7 +882,7 @@
     onrules={openRules}
   />
 
-  <section class="list" aria-label={t("list")}>
+  <section class="list" bind:this={listElement} aria-label={t("list")}>
     <div class="bar" class:none={!open}>
       <span class="narrow"><Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button></span>
       <strong class="wide">{title}</strong>
@@ -921,79 +949,82 @@
       </ul>
     {/if}
     {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
-    <ul>
-      {#each rows as { key, lead: email, all, here } (key)}
-        {@const many = all.length > 1}
-        {@const entry = { key, email, whole: many, emails: here }}
-        {@const person = role() === "sent" ? email.to[0] : email.from[0]}
-        {@const unfolded = many && expanded.includes(key)}
-        {@const active = chosen.length ? isPicked(entry) : many ? (whole ? current === key : !unfolded && all.some((e) => e.id === reading?.id)) : reading?.id === email.id}
-        <li
-          draggable="true"
-          ondragstart={(e) => {
-            dragged = isPicked(entry) ? chosen : $state.snapshot(here);
-            e.dataTransfer?.setData("text/plain", email.subject);
-          }}
-          ondragend={() => (dragged = null)}
-          out:slide={{ duration: motion ? 180 : 0 }}
-        >
-          <div class="entry" id={many ? key : keyOf(email, false)}>
-            <button class="message" class:active class:picked={isPicked(entry)} aria-pressed={chosen.length ? isPicked(entry) : undefined} class:unread={all.some((e) => !e.flags.seen)} onclick={(e) => click(e, many ? entry : { ...entry, key: keyOf(email, false) })} ondblclick={() => openWindow(email)}>
-              <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
-              <span class="text">
-                <span class="row">
-                  <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, me, t("list.me")) : sender(email)}</span>
-                  <span class="meta">
-                    {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
-                    {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
-                    <time>{when(email.receivedAt)}</time>
-                  </span>
-                </span>
-                <span class="subject">{email.subject || t("noSubject")}</span>
-                <span class="preview">{email.preview}</span>
-              </span>
-            </button>
-            {#if many}
-              <button class="fold" class:unfolded aria-expanded={unfolded} aria-label={t(unfolded ? "list.fold" : "list.unfold")} title={t(unfolded ? "list.fold" : "list.unfold")} onclick={() => fold(key, !unfolded)}>
-                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" /></svg>
-              </button>
-            {/if}
-          </div>
-          {#if unfolded}
-            <ul class="messages" aria-label={t("list.conversation")}>
-              {#each all as one (one.id)}
-                {@const part = { key: keyOf(one, false), email: one, whole: false, emails: [one] }}
-                {@const place = elsewhere(one)}
-                <li
-                  id={part.key}
-                  draggable="true"
-                  ondragstart={(e) => {
-                    e.stopPropagation();
-                    dragged = isPicked(part) ? chosen : [one];
-                    e.dataTransfer?.setData("text/plain", one.subject);
-                  }}
-                >
-                  <button class="message" class:active={chosen.length ? isPicked(part) : current === part.key} aria-pressed={chosen.length ? isPicked(part) : undefined} class:unread={!one.flags.seen} onclick={(e) => click(e, part)} ondblclick={() => openWindow(one)}>
-                    <span class="text">
-                      <span class="row">
-                        <span class="from">{sender(one)}</span>
-                        <span class="meta">
-                          {#if place}<span class="place">{place}</span>{/if}
-                          {#if !one.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
-                          <time>{when(one.receivedAt)}</time>
-                        </span>
-                      </span>
-                      <span class="preview">{one.preview}</span>
+    <!-- Another folder's rows are swapped at once; only those that leave this one slide out. -->
+    {#key `${open?.account} ${open?.mailbox}`}
+      <ul>
+        {#each rows as { key, lead: email, all, here } (key)}
+          {@const many = all.length > 1}
+          {@const entry = { key, email, whole: many, emails: here }}
+          {@const person = role() === "sent" ? email.to[0] : email.from[0]}
+          {@const unfolded = many && expanded.includes(key)}
+          {@const active = chosen.length ? isPicked(entry) : many ? (whole ? current === key : !unfolded && all.some((e) => e.id === reading?.id)) : reading?.id === email.id}
+          <li
+            draggable="true"
+            ondragstart={(e) => {
+              dragged = isPicked(entry) ? chosen : $state.snapshot(here);
+              e.dataTransfer?.setData("text/plain", email.subject);
+            }}
+            ondragend={() => (dragged = null)}
+            out:slide={{ duration: motion ? 180 : 0 }}
+          >
+            <div class="entry" id={many ? key : keyOf(email, false)}>
+              <button class="message" class:active class:picked={isPicked(entry)} aria-pressed={chosen.length ? isPicked(entry) : undefined} class:unread={all.some((e) => !e.flags.seen)} onclick={(e) => click(e, many ? entry : { ...entry, key: keyOf(email, false) })} ondblclick={() => openWindow(email)}>
+                <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
+                <span class="text">
+                  <span class="row">
+                    <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, me, t("list.me")) : sender(email)}</span>
+                    <span class="meta">
+                      {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
+                      {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
+                      <time>{when(email.receivedAt)}</time>
                     </span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-    {#if hasMore}<div class="end" use:nearEnd></div>{/if}
+                  </span>
+                  <span class="subject">{email.subject || t("noSubject")}</span>
+                  <span class="preview">{email.preview}</span>
+                </span>
+              </button>
+              {#if many}
+                <button class="fold" class:unfolded aria-expanded={unfolded} aria-label={t(unfolded ? "list.fold" : "list.unfold")} title={t(unfolded ? "list.fold" : "list.unfold")} onclick={() => fold(key, !unfolded)}>
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" /></svg>
+                </button>
+              {/if}
+            </div>
+            {#if unfolded}
+              <ul class="messages" aria-label={t("list.conversation")}>
+                {#each all as one (one.id)}
+                  {@const part = { key: keyOf(one, false), email: one, whole: false, emails: [one] }}
+                  {@const place = elsewhere(one)}
+                  <li
+                    id={part.key}
+                    draggable="true"
+                    ondragstart={(e) => {
+                      e.stopPropagation();
+                      dragged = isPicked(part) ? chosen : [one];
+                      e.dataTransfer?.setData("text/plain", one.subject);
+                    }}
+                  >
+                    <button class="message" class:active={chosen.length ? isPicked(part) : current === part.key} aria-pressed={chosen.length ? isPicked(part) : undefined} class:unread={!one.flags.seen} onclick={(e) => click(e, part)} ondblclick={() => openWindow(one)}>
+                      <span class="text">
+                        <span class="row">
+                          <span class="from">{sender(one)}</span>
+                          <span class="meta">
+                            {#if place}<span class="place">{place}</span>{/if}
+                            {#if !one.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
+                            <time>{when(one.receivedAt)}</time>
+                          </span>
+                        </span>
+                        <span class="preview">{one.preview}</span>
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if hasMore}<div class="end" use:nearEnd></div>{/if}
+    {/key}
   </section>
 
   <article aria-label={t("message")}>
