@@ -22,7 +22,7 @@
   import { formatRecipients, hue, initials } from "./addresses";
   import { answerTo, prefixed, quote } from "./answer";
   import Attachments from "./Attachments.svelte";
-  import Compose from "./Compose.svelte";
+  import Compose, { type Forwarded } from "./Compose.svelte";
   import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
   import Folders from "./Folders.svelte";
   import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
@@ -31,6 +31,7 @@
   import { findDraft, type Held, isLater, takeBack } from "./later";
   import { printMessage } from "./print";
   import Menu, { type MenuItem } from "./Menu.svelte";
+  import Placeholder from "./Placeholder.svelte";
   import Rules from "./Rules.svelte";
   import Unsubscribe from "./Unsubscribe.svelte";
 
@@ -55,6 +56,8 @@
   let hasMore = $state(false);
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
+  /** The open message's text is on its way. */
+  let fetching = $state(false);
   /** Whom the open message went to; null until the server said so, or if it cannot. */
   let recipients: Recipients | null = $state(null);
   let error: string | null = $state(null);
@@ -64,7 +67,7 @@
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
   /** The message being written; `resumes` is the server's draft it was until just now. */
-  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: EmailRef; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
+  let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: Forwarded; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
     $state(null);
   /** A draft from the server is being opened. */
   let resuming = false;
@@ -128,14 +131,22 @@
   };
 
   async function load() {
+    const folder = open;
     try {
       // The open folder is asked for first: that is what the user waits for.
-      await Promise.all([open && loadList(open), loadFolders()]);
+      await Promise.all([folder && loadList(folder).catch(unlessRemoved), loadFolders()]);
       loadError = null;
     } catch (e) {
+      // Another folder is open by now, such as when this one's account was removed.
+      if (open?.account !== folder?.account || open?.mailbox !== folder?.mailbox) return;
       loadError = errorMessage(e);
       loading = false;
     }
+  }
+
+  /** An account that is gone is no error: `loadFolders` leaves its folder. */
+  function unlessRemoved(e: unknown) {
+    if (!(e instanceof DockpostError && e.code === "unknown-account")) throw e;
   }
 
   async function loadFolders() {
@@ -143,6 +154,9 @@
     for (const account of accounts) {
       folders[account.id] = await dockpost.mail.mailboxes(account.id);
     }
+    const known = (id: string) => accounts.some((a) => a.id === id);
+    for (const id of Object.keys(folders)) if (!known(id)) delete folders[id];
+    if (open && !known(open.account)) leave();
   }
 
   /** The first `wanted` rows of a folder, and whether it has more. */
@@ -189,6 +203,16 @@
     });
     observer.observe(end);
     return { destroy: () => observer.disconnect() };
+  }
+
+  /** The open folder's account was removed: the first inbox takes its place, if there is one. */
+  function leave() {
+    const inboxes = accounts.map((a) => ({ account: a.id, mailbox: folders[a.id]?.find((f) => f.role === "inbox")?.id }));
+    const next = inboxes.find((i) => i.mailbox);
+    if (next) return void openFolder(next.account, next.mailbox!);
+    open = reading = message = null;
+    [emails, drafts, outbox, picked] = [[], [], [], []];
+    hasMore = loading = false;
   }
 
   const keyOfFolder = (folder: { account: string; mailbox: string } | null) => JSON.stringify([folder?.account, folder?.mailbox]);
@@ -267,6 +291,7 @@
     message = null;
     recipients = null;
     const ref = email && refOf(email);
+    fetching = ref !== null;
     if (!email || !ref) return;
     const row = rows.find((r) => r.all.some((e) => e.id === email.id));
     if (!all && row && row.all.length > 1 && !expanded.includes(row.key)) {
@@ -287,6 +312,8 @@
       if (!rendered) error = t("message.gone");
     } catch (e) {
       error = errorMessage(e);
+    } finally {
+      if (reading?.id === email.id) fetching = false;
     }
   }
 
@@ -363,9 +390,19 @@
   async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
     const ref = refOf(email);
     if (!ref) return;
-    await dockpost.mail.update({ ...ref, ...flags });
-    for (const e of [email, emails.find((e) => e.id === email.id), reading?.id === email.id ? reading : null]) {
-      if (e) Object.assign(e.flags, flags);
+    const { seen, flagged } = email.flags;
+    const show = (flags: { seen?: boolean; flagged?: boolean }) => {
+      for (const e of [email, emails.find((e) => e.id === email.id), reading?.id === email.id ? reading : null]) {
+        if (e) Object.assign(e.flags, flags);
+      }
+    };
+    // Shown at once: the server may take its time.
+    show(flags);
+    try {
+      await dockpost.mail.update({ ...ref, ...flags });
+    } catch (e) {
+      show({ seen, flagged });
+      throw e;
     }
     await refreshCounts(ref.account);
   }
@@ -442,9 +479,11 @@
     const emails = targets();
     const on = !emails.every((e) => e.flags[flag]);
     try {
-      for (const email of emails) if (email.flags[flag] !== on) await setFlags(email, { [flag]: on });
+      await Promise.all(emails.filter((e) => e.flags[flag] !== on).map((e) => setFlags(e, { [flag]: on })));
     } catch (e) {
       error = errorMessage(e);
+      // The refusal may have been another message's: the device knows which.
+      await load();
     }
   }
 
@@ -488,16 +527,20 @@
     const { account, mailbox: from } = open;
     const chose = { picks: chosen.length > 0, whole };
     const before = moving.map((e) => ({ account, email: e.id, mailboxes: $state.snapshot(e.mailboxes) }));
-    const moved: typeof before = [];
     takeOut(moving, target);
-    try {
-      for (const { mailboxes, ...ref } of before) {
+    // All at once: the device then knows of every move before the first answer or sync comes in.
+    const results = await Promise.allSettled(
+      before.map(({ mailboxes, ...ref }) => {
         // Trash and junk hold a message alone: it leaves its other folders too, as does one that a
         // conversation shows from elsewhere.
         const kept = target.role === "trash" || target.role === "junk" || !mailboxes.includes(from) ? [] : mailboxes.filter((m) => m !== from && m !== target.id);
-        await dockpost.mail.update({ ...ref, mailboxes: [...kept, target.id] });
-        moved.push({ mailboxes, ...ref });
-      }
+        return dockpost.mail.update({ ...ref, mailboxes: [...kept, target.id] });
+      }),
+    );
+    const moved = before.filter((_, i) => results[i]!.status === "fulfilled");
+    const refused = results.find((r) => r.status === "rejected");
+    try {
+      if (refused) throw refused.reason;
       await refreshCounts(account);
     } catch (e) {
       error = errorMessage(e);
@@ -505,7 +548,8 @@
     }
     if (!moved.length) return;
     notify(doneTo(moved.length, done), async () => {
-      for (const update of moved) await dockpost.mail.update(update);
+      // All of them, as a refusal may be reported for another message than the one refused.
+      await Promise.all(before.map((update) => dockpost.mail.update(update)));
       await load();
       if (!chose.picks || moved.length === 1) await read(emails.find((e) => e.id === moved[0]!.email) ?? null, chose.whole);
       else picked = moved.map((m) => m.email);
@@ -540,7 +584,7 @@
     if (!gone || !account) return;
     takeOut(gone);
     try {
-      for (const email of gone) await dockpost.mail.remove({ account, email: email.id });
+      await Promise.all(gone.map((email) => dockpost.mail.remove({ account, email: email.id })));
       notify(doneTo(gone.length, t("toast.removed")));
       await refreshCounts(account);
     } catch (e) {
@@ -655,7 +699,7 @@
   const elsewhere = (email: Email) =>
     open && !email.mailboxes.includes(open.mailbox) ? folders[open.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
 
-  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: EmailRef; unsigned?: boolean } = {}) {
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: Forwarded; unsigned?: boolean } = {}) {
     const account = open?.account ?? accounts[0]?.id;
     if (account) composing = { account, message, ...more };
   }
@@ -697,7 +741,7 @@
         t("forward.to", { to: formatRecipients(known?.to ?? email.to) }),
         ...(known?.cc.length ? [t("forward.cc", { cc: formatRecipients(known.cc) })] : []),
       ];
-      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, { forwarding: ref });
+      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, { forwarding: { ...ref, attached: email.hasAttachment } });
       return;
     }
     const intro = [t("reply.intro", { when: date, sender: sender(email) })];
@@ -1092,6 +1136,8 @@
       {/if}
       {#if message}
         <iframe src={message.url} title={t("message.body")} sandbox="" referrerpolicy="no-referrer"></iframe>
+      {:else if fetching}
+        <Placeholder label={t("message.loading")} lines={7} />
       {/if}
     {:else}
       <p class="muted empty">{t("message.select")}</p>

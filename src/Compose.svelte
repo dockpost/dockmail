@@ -1,6 +1,13 @@
+<script module lang="ts">
+  import type { EmailRef } from "@dockpost/sdk";
+
+  /** An email being forwarded, and whether it is known to bring attachments. */
+  export type Forwarded = EmailRef & { attached?: boolean };
+</script>
+
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import { type Account, bringsFiles, type DraftFile, type EmailRef, type OutgoingMessage, type Dockpost } from "@dockpost/sdk";
+  import { type Account, bringsFiles, type DraftFile, type OutgoingMessage, type Dockpost } from "@dockpost/sdk";
   import { onMount, tick } from "svelte";
 
   import AddressInput from "./AddressInput.svelte";
@@ -28,7 +35,7 @@
     draft?: string;
     message: OutgoingMessage;
     /** The email being forwarded, whose attachments go along. */
-    forwarding?: EmailRef;
+    forwarding?: Forwarded;
     /** The time the message was planned for before it was taken back to be edited. */
     planned?: string;
     /** Leaves out the signature, such as in a message to a machine. */
@@ -92,18 +99,19 @@
   /** Settles once a forwarded email's attachments are in the draft. */
   let taking: Promise<void> | undefined;
 
-  async function takeFiles(email: EmailRef) {
+  async function takeFiles({ attached, ...email }: Forwarded) {
     busy = true;
+    takingFiles = attached ?? false;
     try {
       if (!(await dockpost.mail.attachments(email)).length) return;
-      status = t("compose.takingFiles");
+      takingFiles = true;
       await save();
       files = await dockpost.mail.attach({ account: from, draft: draft!, from: email });
     } catch (e) {
       status = "";
       error = t("compose.filesMissing", { reason: errorMessage(e) });
     } finally {
-      busy = false;
+      busy = takingFiles = false;
     }
   }
 
@@ -174,6 +182,8 @@
   let status = $state("");
   let error: string | null = $state(null);
   let busy = $state(false);
+  /** The forwarded message's attachments are on their way into the draft. */
+  let takingFiles = $state(false);
   /** The time to send at, while the user chooses one. */
   // svelte-ignore state_referenced_locally
   let later: { date: string; time: string } | null = $state(planned ? fields(new Date(planned)) : null);
@@ -429,8 +439,9 @@
     <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
   <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
-  {#if files.length}
+  {#if files.length || takingFiles}
     <ul aria-label={t("attachments")}>
+      {#if takingFiles}<li class="taking" role="status">{t("compose.takingFiles")}</li>{/if}
       {#each files as file (file.id)}
         <li>
           <span class="name" title={file.name}>{file.name}</span>
@@ -438,7 +449,7 @@
           <button type="button" class="link" disabled={busy} onclick={() => detach(file)} aria-label={t("compose.detach", { name: file.name })} title={t("compose.detach", { name: file.name })}>×</button>
         </li>
       {/each}
-      <li class="note muted">{t("compose.filesLocal")}</li>
+      {#if files.length}<li class="note muted">{t("compose.filesLocal")}</li>{/if}
     </ul>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -570,6 +581,10 @@
     background: var(--surface);
     font-size: 13px;
     white-space: nowrap;
+  }
+  li.taking {
+    color: var(--muted);
+    border-style: dashed;
   }
   li.note {
     max-width: none;

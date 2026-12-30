@@ -5,6 +5,7 @@
   import Dialog from "./Dialog.svelte";
   import { NO_SETTINGS, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
+  import Placeholder from "./Placeholder.svelte";
   import { does, EMPTY, looksFor, texts } from "./rules";
 
   /** An account's rules for incoming mail; with `from`, a new one for that sender. */
@@ -62,8 +63,12 @@
     if (!rule.from.length && !rule.to.length && !rule.subject.length) error = t("rules.needsText");
     else if (!rule.moveTo && !rule.markSeen) error = t("rules.needsAction");
     else if (await change(() => dockpost.mail.saveRule({ account: account.id, rule }))) {
+      // The list shows it at once, and has its ID once it is loaded again.
+      if (rules) rules = rule.id ? rules.map((r) => (r.id === rule.id ? rule : r)) : [...rules, rule];
       editing = null;
+      busy = true;
       await load();
+      busy = false;
     }
   }
 </script>
@@ -88,7 +93,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="answers">
         <Button type="button" onclick={() => ((editing = null), (error = null))}>{t("remove.cancel")}</Button>
-        <Button variant="primary" type="submit" disabled={busy}>{t("rules.save")}</Button>
+        <Button variant="primary" type="submit" disabled={busy}>{t(busy ? "rules.saving" : "rules.save")}</Button>
       </div>
     </form>
   {:else}
@@ -113,7 +118,7 @@
       </ul>
       {#if others}<p class="muted">{t("rules.others")}</p>{/if}
     {:else if !error}
-      <p class="muted" role="status">{t("rules.loading")}</p>
+      <Placeholder label={t("rules.loading")} lines={3} />
     {/if}
     <div class="answers">
       <Button onclick={onclose}>{t("rules.close")}</Button>
