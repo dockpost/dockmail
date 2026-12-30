@@ -3,6 +3,7 @@
   "noSender": "(no sender)",
   "noAccounts": "No accounts yet.",
   "folders": "Folders",
+  "folders.inbox": "Inbox",
   "folders.edit": "Edit folders",
   "folders.done": "Done",
   "folders.changeIcon": "Change the icon of {name}",
