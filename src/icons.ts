@@ -27,6 +27,7 @@ export const GLYPHS = {
   back: "M15 5l-7 7 7 7",
   check: "M5 12.5l4.5 4.5L19 7",
   paperclip: "M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L14 4.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3l8-8",
+  download: "M12 4v11 M7 10.5l5 5 5-5 M5 20h14",
   sync: "M20 11a8 8 0 0 0-14.5-4.5L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.5 4.5L20 16 M20 20v-4h-4",
 } as const;
 

@@ -5,7 +5,7 @@
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
 
-  /** A message's attachments; one click saves one to the downloads folder. */
+  /** A message's attachments; one click opens one, or saves it if it could run something. */
   let { dockpost, ref }: { dockpost: Dockpost; ref: EmailRef } = $props();
 
   let attachments: Attachment[] = $state([]);
@@ -23,6 +23,16 @@
       .catch((e) => (status = errorMessage(e)));
   });
 
+  async function open(attachment: Attachment) {
+    status = t("attachments.opening", { name: attachment.name ?? t("attachments.unnamed") });
+    try {
+      await dockpost.mail.openAttachment(ref, attachment.id);
+      status = null;
+    } catch (e) {
+      status = errorMessage(e);
+    }
+  }
+
   async function save(attachment: Attachment) {
     status = t("attachments.saving", { name: attachment.name ?? t("attachments.unnamed") });
     try {
@@ -38,11 +48,16 @@
   <section aria-label={t("attachments")}>
     {#each attachments as attachment (attachment.id)}
       {@const name = attachment.name ?? t("attachments.unnamed")}
-      <button title={t("attachments.save", { name })} onclick={() => save(attachment)}>
-        <Icon name="paperclip" size={14} />
-        <span class="name">{name}</span>
-        <span class="size">{fileSize(attachment.size)}</span>
-      </button>
+      <span class="file">
+        <button title={t(attachment.opens ? "attachments.open" : "attachments.save", { name })} onclick={() => (attachment.opens ? open : save)(attachment)}>
+          <Icon name={attachment.opens ? "paperclip" : "download"} size={14} />
+          <span class="name">{name}</span>
+          <span class="size">{fileSize(attachment.size)}</span>
+        </button>
+        {#if attachment.opens}
+          <button aria-label={t("attachments.save", { name })} title={t("attachments.save", { name })} onclick={() => save(attachment)}><Icon name="download" size={14} /></button>
+        {/if}
+      </span>
     {/each}
     {#if status}<p role="status">{status}</p>{/if}
   </section>
@@ -57,22 +72,36 @@
     padding: 8px 20px;
     border-bottom: 1px solid var(--line);
   }
+  .file {
+    display: inline-flex;
+    max-width: 280px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+  }
   button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: 280px;
+    min-width: 0;
     padding: 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
+    border: 0;
     background: var(--surface);
     color: inherit;
     font: inherit;
     font-size: 13px;
     cursor: pointer;
   }
+  button + button {
+    flex: none;
+    border-left: 1px solid var(--line);
+  }
   button:hover {
-    border-color: var(--muted);
+    background: var(--hover);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .name {
     overflow: hidden;

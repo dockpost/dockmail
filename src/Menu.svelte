@@ -7,6 +7,8 @@
     disabled?: boolean;
     /** Set for what the menu turns on and off. */
     checked?: boolean;
+    /** Set apart from the items above it. */
+    apart?: boolean;
   }
 </script>
 
@@ -56,7 +58,7 @@
   {onkeydown}
 >
   {#each items as item, index (index)}
-    <button role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} aria-label={item.label} disabled={item.disabled} onclick={() => (close(), item.run())}>
+    <button role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} aria-label={item.label} class:apart={item.apart} disabled={item.disabled} onclick={() => (close(), item.run())}>
       {#if item.checked !== undefined}<span class="check" aria-hidden="true">{item.checked ? "✓" : ""}</span>{/if}{item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}
     </button>
   {/each}
@@ -95,6 +97,17 @@
     border-radius: 6px;
     color: var(--ink);
     cursor: pointer;
+  }
+  .apart {
+    margin-top: 9px;
+  }
+  .apart::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    translate: 0 -11px;
+    border-top: 1px solid var(--line);
   }
   button:disabled {
     opacity: 0.35;
