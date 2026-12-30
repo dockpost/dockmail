@@ -46,8 +46,10 @@
   let emails: Email[] = $state([]);
   /** How many rows of the open folder the list asks for; its end asks for more. */
   let shown = PAGE;
-  /** Counts the folders opened, so that the last one clicked wins. */
-  let opening = 0;
+  /** The open folder's messages are on their way and none are known yet. */
+  let loading = $state(false);
+  /** What each folder showed when the user left it, until Mail closes. */
+  const left = new Map<string, { emails: Email[]; hasMore: boolean; drafts: Draft[]; outbox: QueuedMessage[] }>();
   let listElement: HTMLElement | undefined = $state();
   /** The folder has more rows than the list holds. */
   let hasMore = $state(false);
@@ -127,18 +129,19 @@
 
   async function load() {
     try {
-      accounts = await dockpost.mail.accounts();
-      for (const account of accounts) {
-        folders[account.id] = await dockpost.mail.mailboxes(account.id);
-      }
-      if (open) {
-        await loadList(open);
-        drafts = await dockpost.mail.drafts(open.account);
-        outbox = await dockpost.mail.outbox(open.account);
-      }
+      // The open folder is asked for first: that is what the user waits for.
+      await Promise.all([open && loadList(open), loadFolders()]);
       loadError = null;
     } catch (e) {
       loadError = errorMessage(e);
+      loading = false;
+    }
+  }
+
+  async function loadFolders() {
+    accounts = await dockpost.mail.accounts();
+    for (const account of accounts) {
+      folders[account.id] = await dockpost.mail.mailboxes(account.id);
     }
   }
 
@@ -161,10 +164,14 @@
   /** Fills the list anew, or leaves it if another folder opened meanwhile. */
   async function loadList(folder: { account: string; mailbox: string }) {
     const wanted = shown;
-    const list = await fetchList(folder, wanted);
+    const [list, saved, waiting] = await Promise.all([
+      fetchList(folder, wanted),
+      dockpost.mail.drafts(folder.account),
+      dockpost.mail.outbox(folder.account),
+    ]);
     if (open?.account !== folder.account || open.mailbox !== folder.mailbox || shown !== wanted) return;
-    emails = list.emails;
-    hasMore = list.more;
+    [emails, hasMore, drafts, outbox] = [list.emails, list.more, saved, waiting];
+    loading = false;
   }
 
   async function showMore() {
@@ -184,21 +191,16 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  /** Shows a folder once its list is there, so none is empty in between; false if it failed or another was opened since. */
-  async function openFolder(account: string, mailbox: string): Promise<boolean> {
-    const turn = ++opening;
-    try {
-      const [list, saved, waiting] = await Promise.all([
-        fetchList({ account, mailbox }, PAGE),
-        dockpost.mail.drafts(account),
-        dockpost.mail.outbox(account),
-      ]);
-      if (turn !== opening) return false;
-      [emails, hasMore, drafts, outbox] = [list.emails, list.more, saved, waiting];
-    } catch (e) {
-      if (turn === opening) loadError = errorMessage(e);
-      return false;
-    }
+  const keyOfFolder = (folder: { account: string; mailbox: string } | null) => JSON.stringify([folder?.account, folder?.mailbox]);
+
+  /** Shows a folder at once, with the messages it had when last left, and then loads it anew. */
+  async function openFolder(account: string, mailbox: string) {
+    // One page is kept, so that coming back does not have to draw all that was scrolled to.
+    const page = rows.slice(0, PAGE).flatMap((r) => r.all);
+    if (open && !loading) left.set(keyOfFolder(open), { emails: page, hasMore: hasMore || rows.length > PAGE, drafts, outbox });
+    const kept = left.get(keyOfFolder({ account, mailbox }));
+    if (open?.account !== account) [drafts, outbox] = [kept?.drafts ?? [], kept?.outbox ?? []];
+    [emails, hasMore, loading] = [kept?.emails ?? [], kept?.hasMore ?? false, !kept];
     shown = PAGE;
     open = { account, mailbox };
     foldersOpen = false;
@@ -209,9 +211,7 @@
     recipients = null;
     await tick();
     listElement?.scrollTo(0, 0);
-    // A sync may have ended while the list was on its way.
     await load();
-    return turn === opening;
   }
 
   const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
@@ -350,6 +350,7 @@
 
   async function group(on: boolean) {
     grouping = on;
+    left.clear();
     dockpost.storage.set("grouping", on).catch((e) => (error = errorMessage(e)));
     expanded = [];
     picked = [];
@@ -837,7 +838,8 @@
       const mailbox = data.email.mailboxes[0];
       if (!mailbox || (composing && !(await composer?.close()))) return;
       focus = false;
-      if (!(await openFolder(data.account, mailbox))) return;
+      await openFolder(data.account, mailbox);
+      if (open?.account !== data.account || open.mailbox !== mailbox) return;
       await read(emails.find((e) => e.id === data.email.id) ?? data.email);
     });
     // A compose window docked again: the message goes on here.
@@ -882,7 +884,7 @@
     onrules={openRules}
   />
 
-  <section class="list" bind:this={listElement} aria-label={t("list")}>
+  <section class="list" bind:this={listElement} aria-label={t("list")} aria-busy={loading}>
     <div class="bar" class:none={!open}>
       <span class="narrow"><Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button></span>
       <strong class="wide">{title}</strong>
@@ -948,9 +950,15 @@
         {/each}
       </ul>
     {/if}
-    {#if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
+    {#if loading}
+      <ul class="skeleton" aria-hidden="true">
+        {#each { length: 8 }, i (i)}
+          <li><span class="avatar"></span><span class="text"><span></span><span></span><span></span></span></li>
+        {/each}
+      </ul>
+    {:else if open && listed.length === 0 && !(role() === "drafts" && drafts.length)}<p class="muted">{t("list.empty")}</p>{/if}
     <!-- Another folder's rows are swapped at once; only those that leave this one slide out. -->
-    {#key `${open?.account} ${open?.mailbox}`}
+    {#key keyOfFolder(open)}
       <ul>
         {#each rows as { key, lead: email, all, here } (key)}
           {@const many = all.length > 1}
@@ -1190,6 +1198,41 @@
   }
   .fold.unfolded svg {
     rotate: 90deg;
+  }
+  .skeleton li {
+    display: flex;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .skeleton .avatar {
+    background: var(--line);
+  }
+  .skeleton .text {
+    gap: 8px;
+    padding: 4px 0;
+  }
+  .skeleton .text span {
+    height: 9px;
+    width: 45%;
+    border-radius: 5px;
+    background: var(--line);
+  }
+  .skeleton .text span:nth-child(2) {
+    width: 75%;
+  }
+  .skeleton .text span:nth-child(3) {
+    width: 90%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton {
+      animation: wait 1.2s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes wait {
+    to {
+      opacity: 0.45;
+    }
   }
   .fold path {
     fill: none;
