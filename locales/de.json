@@ -3,6 +3,7 @@
   "noSender": "(kein Absender)",
   "noAccounts": "Noch keine Konten.",
   "folders": "Ordner",
+  "folders.inbox": "Posteingang",
   "folders.edit": "Ordner bearbeiten",
   "folders.done": "Fertig",
   "folders.changeIcon": "Symbol von {name} ändern",

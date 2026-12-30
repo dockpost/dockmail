@@ -1,7 +1,7 @@
 import type { Mailbox } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { NO_SETTINGS, arrange, iconOf, isWithin, moveBefore, siblings, tree } from "./folders";
+import { NO_SETTINGS, arrange, iconOf, isWithin, moveBefore, siblings, tree, withInboxNamed } from "./folders";
 
 const folder = (id: string, sortOrder: number, role: Mailbox["role"] = null, parent: string | null = null): Mailbox => ({
   id,
@@ -17,6 +17,10 @@ const folders = [folder("trash", 9, "trash"), folder("inbox", 1, "inbox"), folde
 const ids = (list: Mailbox[]) => list.map((f) => f.id);
 
 describe("folder arrangement", () => {
+  it("names only the inbox in the user's language", () => {
+    expect(withInboxNamed(folders, "Posteingang").map((f) => f.name)).toEqual(["trash", "Posteingang", "work"]);
+  });
+
   it("follows the server's order until the user names one", () => {
     expect(ids(arrange(folders, NO_SETTINGS))).toEqual(["inbox", "work", "trash"]);
   });

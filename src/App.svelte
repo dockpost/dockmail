@@ -25,6 +25,7 @@
   import Compose, { type Forwarded } from "./Compose.svelte";
   import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
   import Folders from "./Folders.svelte";
+  import { withInboxNamed } from "./folders";
   import { type ComposeWindow, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
@@ -42,7 +43,11 @@
   const MAX_PAGE = 500;
 
   let accounts: Account[] = $state([]);
-  let folders: Record<string, Mailbox[]> = $state({});
+  /** Each account's folders as the server names them. */
+  let loaded: Record<string, Mailbox[]> = $state({});
+  const folders = $derived(
+    Object.fromEntries(Object.entries(loaded).map(([id, list]) => [id, withInboxNamed(list, t("folders.inbox"))])),
+  );
   let open: { account: string; mailbox: string } | null = $state(null);
   let emails: Email[] = $state([]);
   /** How many rows of the open folder the list asks for; its end asks for more. */
@@ -152,10 +157,10 @@
   async function loadFolders() {
     accounts = await dockpost.mail.accounts();
     for (const account of accounts) {
-      folders[account.id] = await dockpost.mail.mailboxes(account.id);
+      loaded[account.id] = await dockpost.mail.mailboxes(account.id);
     }
     const known = (id: string) => accounts.some((a) => a.id === id);
-    for (const id of Object.keys(folders)) if (!known(id)) delete folders[id];
+    for (const id of Object.keys(loaded)) if (!known(id)) delete loaded[id];
     if (open && !known(open.account)) leave();
   }
 
@@ -409,7 +414,7 @@
 
   /** The folders' counts, which the core shifts with each local change. */
   async function refreshCounts(account: string) {
-    folders[account] = await dockpost.mail.mailboxes(account);
+    loaded[account] = await dockpost.mail.mailboxes(account);
   }
 
   /** Marks every unread message in a folder as read, a page at a time. */

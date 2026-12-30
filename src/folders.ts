@@ -27,6 +27,10 @@ const ROLE_ICONS: Record<NonNullable<Mailbox["role"]>, IconName> = {
 export const iconOf = (folder: Mailbox, settings: FolderSettings): IconName =>
   settings.icons[folder.id] ?? (folder.role ? ROLE_ICONS[folder.role] : "folder");
 
+/** The same folders with the inbox called `name`: IMAP has one word for it in every language. */
+export const withInboxNamed = (folders: readonly Mailbox[], name: string): Mailbox[] =>
+  folders.map((f) => (f.role === "inbox" ? { ...f, name } : f));
+
 /** The folders in the user's order; folders it does not name yet follow in the server's order. */
 export function arrange(folders: readonly Mailbox[], settings: FolderSettings): Mailbox[] {
   const server = [...folders].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
