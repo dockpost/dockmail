@@ -208,17 +208,32 @@
     return { emails: [...found.values()], more };
   }
 
+  /** Counts what the user changes, when it shows and when the device knows it. */
+  let changes = 0;
+
+  /** For every change that shows at once: a list read before it is out of date. */
+  async function change<T>(told: Promise<T>): Promise<T> {
+    changes++;
+    try {
+      return await told;
+    } finally {
+      changes++;
+    }
+  }
+
   /** Fills the list anew, or leaves it if another folder opened meanwhile. */
   async function loadList(folder: { account: string; mailbox: string }) {
     // ponytail: a filter reads the whole folder from the device; one in the core once that feels slow.
     const rowsWanted = () => (filter ? Infinity : shown);
     const wanted = rowsWanted();
+    const before = changes;
     const [list, saved, waiting] = await Promise.all([
       fetchList(folder, wanted),
       dockpost.mail.drafts(folder.account),
       dockpost.mail.outbox(folder.account),
     ]);
     if (open?.account !== folder.account || open.mailbox !== folder.mailbox || rowsWanted() !== wanted) return;
+    if (changes !== before) return loadList(folder);
     [emails, hasMore, drafts, outbox] = [list.emails, list.more, saved, waiting];
     loading = false;
   }
@@ -490,7 +505,7 @@
     // Shown at once: the server may take its time.
     show(flags);
     try {
-      await dockpost.mail.update({ ...ref, ...flags });
+      await change(dockpost.mail.update({ ...ref, ...flags }));
     } catch (e) {
       show({ seen, flagged });
       throw e;
@@ -510,7 +525,7 @@
     for (const email of [...(open?.account === account ? emails : []), ...(reading ? [reading] : []), ...kept]) {
       if (marked.has(email.id)) Object.assign(email.flags, flags);
     }
-    const told = dockpost.mail.mark({ account, emails: ids, ...flags });
+    const told = change(dockpost.mail.mark({ account, emails: ids, ...flags }));
     try {
       // The device counts them at once; the server may take its time.
       await Promise.all([told, refreshCounts(account)]);
@@ -639,14 +654,14 @@
     notify(doneTo(ids.length, done), async () => {
       // Those that were in one folder only go back together.
       const homes = new Set(before.filter((b) => b.mailboxes.length === 1).map((b) => b.mailboxes[0]!));
-      await Promise.all([
+      await change(Promise.all([
         ...[...homes].map((to) => dockpost.mail.move({ account, emails: before.filter((b) => b.mailboxes.length === 1 && b.mailboxes[0] === to).map((b) => b.email), to })),
         ...before.filter((b) => b.mailboxes.length !== 1).map((update) => dockpost.mail.update(update)),
-      ]);
+      ]));
       await backAgain(ids, chose);
     });
     try {
-      await Promise.all([dockpost.mail.move({ account, emails: ids, from, to: target.id }), refreshCounts(account)]);
+      await Promise.all([change(dockpost.mail.move({ account, emails: ids, from, to: target.id })), refreshCounts(account)]);
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -686,12 +701,12 @@
       const chose = { picks: moving.some((e) => picked.includes(e.id)), wasOpen, whole };
       takeOut(moving, folderOf("snoozed"));
       notify(doneTo(ids.length, t("toast.snoozed", { when: when(at) })), async () => {
-        await dockpost.mail.unsnooze({ account, emails: ids });
+        await change(dockpost.mail.unsnooze({ account, emails: ids }));
         await backAgain(ids, chose);
       });
     }
     try {
-      await dockpost.mail.snooze({ account, emails: ids, until: at });
+      await change(dockpost.mail.snooze({ account, emails: ids, until: at }));
       await refreshCounts(account);
     } catch (e) {
       toast = null;
@@ -707,7 +722,7 @@
     takeOut(back);
     notify(doneTo(back.length, t("toast.unsnoozed")));
     try {
-      await dockpost.mail.unsnooze({ account, emails: back.map((e) => e.id) });
+      await change(dockpost.mail.unsnooze({ account, emails: back.map((e) => e.id) }));
       await refreshCounts(account);
     } catch (e) {
       toast = null;
@@ -744,7 +759,7 @@
     if (!gone || !account) return;
     takeOut(gone);
     try {
-      await Promise.all(gone.map((email) => dockpost.mail.remove({ account, email: email.id })));
+      await change(Promise.all(gone.map((email) => dockpost.mail.remove({ account, email: email.id }))));
       notify(doneTo(gone.length, t("toast.removed")));
       await refreshCounts(account);
     } catch (e) {
