@@ -3,6 +3,7 @@
   import {
     type Account,
     type Action,
+    type Address,
     type Command,
     type Draft,
     type Email,
@@ -15,7 +16,7 @@
     type Dockpost,
     DockpostError,
   } from "@dockpost/sdk";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
 
   import Addressees from "./Addressees.svelte";
@@ -25,16 +26,18 @@
   import Compose, { type Forwarded, type Late } from "./Compose.svelte";
   import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
   import Folders from "./Folders.svelte";
-  import { arrange, NO_SETTINGS, withInboxNamed } from "./folders";
-  import { type ComposeWindow, inList, isComposeWindow, type MessageWindow, names, sender, senderAddress, when } from "./format";
+  import { arrange, NO_SETTINGS, withNames } from "./folders";
+  import { type ComposeWindow, inList, isComposeWindow, type MessageWindow, names, sender, senderAddress, time, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { findDraft, type Held, isLater, takeBack } from "./later";
+  import { findDraft, type Held, isLater, suggestions, takeBack } from "./later";
   import Part from "./Part.svelte";
   import { printMessage } from "./print";
   import Menu, { type MenuItem } from "./Menu.svelte";
   import Placeholder from "./Placeholder.svelte";
   import Rules from "./Rules.svelte";
+  import SnoozeDialog from "./SnoozeDialog.svelte";
+  import { theme } from "./theme.svelte";
   import Unsubscribe from "./Unsubscribe.svelte";
 
   let { dockpost }: { dockpost: Dockpost } = $props();
@@ -47,7 +50,7 @@
   /** Each account's folders as the server names them. */
   let loaded: Record<string, Mailbox[]> = $state({});
   const folders = $derived(
-    Object.fromEntries(Object.entries(loaded).map(([id, list]) => [id, withInboxNamed(list, t("folders.inbox"))])),
+    Object.fromEntries(Object.entries(loaded).map(([id, list]) => [id, withNames(list, { inbox: t("folders.inbox"), snoozed: t("folders.snoozed") })])),
   );
   let open: { account: string; mailbox: string } | null = $state(null);
   let emails: Email[] = $state([]);
@@ -62,6 +65,8 @@
   let hasMore = $state(false);
   let reading: Email | null = $state(null);
   let message: RenderedMessage | null = $state(null);
+  /** The user asked for the open message's remote images this once. */
+  let loadRemote = false;
   /** The open message's text is on its way. */
   let fetching = $state(false);
   /** Whom the open message went to; null until the server said so, or if it cannot. */
@@ -70,6 +75,8 @@
   let loadError: string | null = $state(null);
   let focus = $state(false);
   let drafts: Draft[] = $state([]);
+  /** Drafts the user discarded, which go once that can no longer be undone. */
+  let discarding: string[] = $state([]);
   let outbox: QueuedMessage[] = $state([]);
   let offered: Action[] = $state([]);
   /** The message being written; `resumes` is the server's draft it was until just now. */
@@ -86,7 +93,7 @@
   let syncing: string[] = $state([]);
 
   /** With `aim`, the menu is for these messages instead of the open or picked ones. */
-  let menu: { kind: "more" | "move" | "view"; x: number; y: number; aim?: Aim } | null = $state(null);
+  let menu: { kind: "more" | "move" | "view" | "snooze"; x: number; y: number; aim?: Aim } | null = $state(null);
   /** What a menu was asked for with a right click; `key` names its entry in the list. */
   interface Aim {
     key?: string;
@@ -94,6 +101,8 @@
     email: Email | null;
     emails: Email[];
   }
+  /** The messages the user is choosing a time for. */
+  let snoozing: Email[] | null = $state(null);
   /** The messages whose removal for good the user is asked about. */
   let removing: Email[] | null = $state(null);
   /** The account whose rules for incoming mail are open; with `from`, a new one for that sender. */
@@ -180,7 +189,7 @@
     }
     const known = (id: string) => accounts.some((a) => a.id === id);
     for (const id of Object.keys(loaded)) if (!known(id)) delete loaded[id];
-    if (open && !known(open.account)) leave();
+    if (!open || !known(open.account)) leave();
   }
 
   /** The first `wanted` rows of a folder, and whether it has more. */
@@ -231,7 +240,7 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  /** The open folder's account was removed: the first inbox takes its place, if there is one. */
+  /** No folder is open, as at the start, or its account was removed: the first inbox opens, if there is one. */
   function leave() {
     const inboxes = accounts.map((a) => ({ account: a.id, mailbox: folders[a.id]?.find((f) => f.role === "inbox")?.id }));
     const next = inboxes.find((i) => i.mailbox);
@@ -344,6 +353,7 @@
     picked = [];
     anchor = reach = email && keyOf(email, all);
     message = null;
+    loadRemote = false;
     recipients = null;
     const ref = email && refOf(email);
     fetching = ref !== null;
@@ -364,7 +374,7 @@
       .then((known) => reading?.id === email.id && (recipients = known))
       .catch(() => {});
     try {
-      const rendered = await dockpost.mail.message(ref);
+      const rendered = await dockpost.mail.message(ref, { dark: theme.dark });
       if (reading?.id !== email.id) return;
       message = rendered;
       if (!rendered) error = t("message.gone");
@@ -383,18 +393,22 @@
     if (ref) dockpost.mail.content(ref).catch(() => {});
   }
 
-  /** Shows the message being read with its remote images, this once. */
-  async function loadOnce() {
+  /** Draws the message being read anew: with its remote images this once, or in the theme's colours. */
+  async function redraw() {
     const email = reading;
     const ref = email && refOf(email);
     if (!email || !ref) return;
     try {
-      const rendered = await dockpost.mail.message(ref, { loadRemote: true });
+      const rendered = await dockpost.mail.message(ref, { loadRemote, dark: theme.dark });
       if (reading?.id === email.id) message = rendered;
     } catch (e) {
       error = errorMessage(e);
     }
   }
+  $effect(() => {
+    void theme.dark;
+    untrack(() => message && void redraw());
+  });
 
   async function syncNow() {
     if (syncing.length) return;
@@ -621,33 +635,85 @@
     const chose = { picks: moving.some((e) => picked.includes(e.id)), wasOpen, whole };
     const before = moving.map((e) => ({ account, email: e.id, mailboxes: $state.snapshot(e.mailboxes) }));
     takeOut(moving, target);
-    // All at once: the device then knows of every move before the first answer or sync comes in.
-    const results = await Promise.allSettled(
-      before.map(({ mailboxes, ...ref }) => {
-        // Trash and junk hold a message alone: it leaves its other folders too, as does one that a
-        // conversation shows from elsewhere.
-        const kept = target.role === "trash" || target.role === "junk" || !mailboxes.includes(from) ? [] : mailboxes.filter((m) => m !== from && m !== target.id);
-        return dockpost.mail.update({ ...ref, mailboxes: [...kept, target.id] });
-      }),
-    );
-    const moved = before.filter((_, i) => results[i]!.status === "fulfilled");
-    const refused = results.find((r) => r.status === "rejected");
+    const ids = moving.map((e) => e.id);
+    notify(doneTo(ids.length, done), async () => {
+      // Those that were in one folder only go back together.
+      const homes = new Set(before.filter((b) => b.mailboxes.length === 1).map((b) => b.mailboxes[0]!));
+      await Promise.all([
+        ...[...homes].map((to) => dockpost.mail.move({ account, emails: before.filter((b) => b.mailboxes.length === 1 && b.mailboxes[0] === to).map((b) => b.email), to })),
+        ...before.filter((b) => b.mailboxes.length !== 1).map((update) => dockpost.mail.update(update)),
+      ]);
+      await backAgain(ids, chose);
+    });
     try {
-      if (refused) throw refused.reason;
-      await refreshCounts(account);
+      await Promise.all([dockpost.mail.move({ account, emails: ids, from, to: target.id }), refreshCounts(account)]);
     } catch (e) {
+      toast = null;
       error = errorMessage(e);
       await load();
     }
-    if (!moved.length) return;
-    notify(doneTo(moved.length, done), async () => {
-      // All of them, as a refusal may be reported for another message than the one refused.
-      await Promise.all(before.map((update) => dockpost.mail.update(update)));
+  }
+
+  /** What was open or picked of messages before they left the list. */
+  interface Chose {
+    picks: boolean;
+    wasOpen: boolean;
+    whole: boolean;
+  }
+
+  /** Shows messages that are back in the list as they were, open or picked. */
+  async function backAgain(ids: string[], { picks, wasOpen, whole }: Chose) {
+    await load();
+    if (!picks && !wasOpen) return;
+    if (!picks || ids.length === 1) await read(emails.find((e) => e.id === ids[0]) ?? null, whole);
+    else picked = ids;
+  }
+
+  const snoozes = $derived(!!open && (folderOf("snoozed") !== undefined || accounts.some((a) => a.id === open?.account && a.features.includes("folders"))));
+
+  /** Has messages wait until a time, out of sight, with Undo; those that wait already get the new time. */
+  async function snooze(until: Date, moving: Email[]) {
+    if (!moving.length || !open) return;
+    const { account } = open;
+    const ids = moving.map((e) => e.id);
+    const at = until.toISOString();
+    if (role() === "snoozed") {
+      for (const email of emails) if (ids.includes(email.id)) email.snoozedUntil = at;
+      notify(doneTo(ids.length, t("toast.snoozed", { when: when(at) })));
+    } else {
+      const wasOpen = moving.some((e) => e.id === reading?.id);
+      if (wasOpen) notice();
+      const chose = { picks: moving.some((e) => picked.includes(e.id)), wasOpen, whole };
+      takeOut(moving, folderOf("snoozed"));
+      notify(doneTo(ids.length, t("toast.snoozed", { when: when(at) })), async () => {
+        await dockpost.mail.unsnooze({ account, emails: ids });
+        await backAgain(ids, chose);
+      });
+    }
+    try {
+      await dockpost.mail.snooze({ account, emails: ids, until: at });
+      await refreshCounts(account);
+    } catch (e) {
+      toast = null;
+      error = errorMessage(e);
       await load();
-      if (!chose.picks && !chose.wasOpen) return;
-      if (!chose.picks || moved.length === 1) await read(emails.find((e) => e.id === moved[0]!.email) ?? null, chose.whole);
-      else picked = moved.map((m) => m.email);
-    });
+    }
+  }
+
+  /** Brings snoozed messages back at once. */
+  async function unsnooze(back: Email[]) {
+    if (!back.length || !open) return;
+    const { account } = open;
+    takeOut(back);
+    notify(doneTo(back.length, t("toast.unsnoozed")));
+    try {
+      await dockpost.mail.unsnooze({ account, emails: back.map((e) => e.id) });
+      await refreshCounts(account);
+    } catch (e) {
+      toast = null;
+      error = errorMessage(e);
+      await load();
+    }
   }
 
   const movedTo = (target: Mailbox) => t("toast.moved", { name: target.name });
@@ -712,7 +778,7 @@
     if (at) menu = { kind: "view", x: at.left, y: at.bottom + 4 };
   }
 
-  function openMenu(kind: "more" | "move") {
+  function openMenu(kind: "more" | "move" | "snooze") {
     const at = document.getElementById("more")?.getBoundingClientRect();
     if (targets().length && at) menu = { kind, x: at.left, y: at.bottom + 4 };
   }
@@ -731,8 +797,14 @@
       const { mailbox } = open;
       // ponytail: the server's order, flat; the user's own arrangement lives in Folders.svelte.
       return arrange(folders[open.account] ?? [], NO_SETTINGS)
-        .filter((f) => f.id !== mailbox && f.role !== "drafts" && f.role !== "sent")
+        .filter((f) => f.id !== mailbox && f.role !== "drafts" && f.role !== "sent" && f.role !== "snoozed")
         .map((f) => ({ label: f.name, run: () => moveTo(f, movedTo(f), emails) }));
+    }
+    if (kind === "snooze") {
+      return [
+        ...suggestions().map((s) => ({ label: t(`later.${s.id}`, { time: time(s.at) }), run: () => snooze(s.at, emails) })),
+        { label: t("snooze.pick"), run: () => (snoozing = emails), apart: true },
+      ];
     }
     const item = (label: string, id: string, run: () => unknown) => ({ label: t(label), shortcut: actions[id]!.key, run });
     // The rest is for one message.
@@ -749,6 +821,8 @@
         : []),
       ...(aim ? [{ ...item("message.archive", "archive", () => archive(emails)), apart: !!writing }, item("message.delete", "delete", () => trash(emails))] : []),
       item("message.move", "move", () => (menu = { kind: "move", x, y, aim })),
+      ...(snoozes ? [item("message.snooze", "snooze", () => (menu = { kind: "snooze", x, y, aim }))] : []),
+      ...(role() === "snoozed" ? [{ label: t("message.unsnooze"), run: () => unsnooze(emails) }] : []),
       item(role() === "junk" ? "message.notJunk" : "message.junk", "junk", () => junk(emails)),
       item(emails.every((e) => e.flags.seen) ? "message.markUnread" : "message.markRead", "toggle-read", () => toggle("seen", emails)),
       item(emails.every((e) => e.flags.flagged) ? "message.unflag" : "message.flag", "toggle-flag", () => toggle("flagged", emails)),
@@ -902,12 +976,34 @@
     compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", replyToEmail: email.id }, { late });
   }
 
-  function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: boolean; unplanned?: boolean; unchanged?: boolean }) {
+  function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: { account: string; draft: string }; unplanned?: boolean; unchanged?: boolean }) {
     composing = null;
     if (unchanged) toast = null;
-    else if (!held) notify(t(discarded ? "toast.discarded" : unplanned ? "toast.unplanned" : "toast.saved"));
+    else if (discarded) discard(discarded);
+    else if (!held) notify(t(unplanned ? "toast.unplanned" : "toast.saved"));
     else notify(held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending"), () => edit(held));
     void load();
+  }
+
+  /** Removes a draft once the notice about it is gone, and until then lets the user go on writing it. */
+  function discard(gone: { account: string; draft: string }) {
+    discarding = [...discarding, gone.draft];
+    const shows = () => (discarding = discarding.filter((id) => id !== gone.draft));
+    const timer = setTimeout(async () => {
+      try {
+        await dockpost.mail.discardDraft(gone);
+      } catch (e) {
+        error = errorMessage(e);
+      }
+      await load();
+      shows();
+    }, 6000);
+    notify(t("toast.discarded"), async () => {
+      clearTimeout(timer);
+      shows();
+      if (composing && !(await composer?.close())) return;
+      composing = await findDraft(dockpost, gone.account, gone.draft);
+    });
   }
 
   /** Takes a message back that is not out yet, and goes on writing it. */
@@ -945,6 +1041,7 @@
     archive: { key: "E", run: () => archive() },
     delete: { key: "Delete", run: () => trash() },
     move: { key: "V", run: () => openMenu("move") },
+    snooze: { key: "B", run: () => snoozes && openMenu("snooze") },
     junk: { key: "!", run: () => junk() },
     more: { key: "M", run: () => openMenu("more") },
     undo: { key: "Z", run: undo },
@@ -958,7 +1055,7 @@
   for (const [id, action] of Object.entries(actions)) if (action.key) keys[action.key.toLowerCase()] = id;
 
   function onkeydown(event: KeyboardEvent) {
-    const free = open && !composing && !menu && !removing && !(event.target as Element).closest?.("input, textarea");
+    const free = open && !composing && !menu && !removing && !snoozing && !(event.target as Element).closest?.("input, textarea");
     if (free && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
       picked = rows.flatMap((r) => r.here.map((e) => e.id));
@@ -969,7 +1066,7 @@
       extend(event.key === "ArrowDown" ? 1 : -1);
       return;
     }
-    if (event.ctrlKey || event.metaKey || event.altKey || composing || menu || removing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || composing || menu || removing || snoozing) return;
     if (event.key === "Escape") {
       if (picked.length) {
         picked = [];
@@ -1029,8 +1126,19 @@
     const clock = setInterval(() => (today = new Date().setHours(0, 0, 0, 0)), 60_000);
     const offProgress = dockpost.on("mail.progress", () => void load());
     const offCommand = dockpost.on("command", ({ id }) => void actions[id]?.run());
+    // Another view, such as the contacts, wants to write to someone.
+    const offAction = dockpost.on("action", async ({ id, data }) => {
+      if (id !== "write" || (composing && !(await composer?.close()))) return;
+      if (!accounts.length) await load();
+      compose({ to: [data as Address], subject: "", text: "" });
+    });
     // A search result: its folder, with the message open, even if the list's first page lacks it.
     const offShow = dockpost.on("show", async (data) => {
+      if (data.kind === "mailbox") {
+        if (composing && !(await composer?.close())) return;
+        focus = false;
+        return openFolder(data.account, data.mailbox);
+      }
       if (data.kind !== "email") return;
       const mailbox = data.email.mailboxes[0];
       if (!mailbox || (composing && !(await composer?.close()))) return;
@@ -1047,6 +1155,7 @@
     return () => {
       clearInterval(clock);
       offWindow();
+      offAction();
       offShow();
       offSync();
       offProgress();
@@ -1058,6 +1167,14 @@
 </script>
 
 <svelte:window {onkeydown} {onblur} />
+
+{#snippet arrived(email: Email)}
+  {#if email.snoozedUntil}
+    <time title={t(role() === "snoozed" ? "snooze.until" : "snooze.back", { when: when(email.snoozedUntil) })}><Icon name="clock" size={11} /> {inList(email.snoozedUntil, today)}</time>
+  {:else}
+    <time>{inList(email.receivedAt, today)}</time>
+  {/if}
+{/snippet}
 
 {#snippet who(email: Email)}
   <div class="who">
@@ -1105,37 +1222,40 @@
       const moving = dragged;
       // The list entry goes away with the move, and with it its `dragend`.
       dragged = null;
-      if (moving) void moveTo(folder, movedTo(folder), moving);
+      if (moving && folder.role === "snoozed") snoozing = moving;
+      else if (moving) void moveTo(folder, movedTo(folder), moving);
     }}
     onchanged={foldersChanged}
     onrules={openRules}
   />
 
   <section class="list" bind:this={listElement} aria-label={t("list")} aria-busy={loading}>
-    <div class="bar" class:none={!open}>
-      <span class="narrow"><Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button></span>
-      <strong class="wide">{title}</strong>
-      <span class="ends">
-        {#if open && role() !== "drafts"}<Button variant="quiet" id="view" onclick={openViewMenu} aria-haspopup="menu">{t("list.view")}</Button>{/if}
-        <span class="narrow"><Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button></span>
-      </span>
-    </div>
+    <!-- In the title's place, so that the list below stays where it is. -->
+    {#if chosen.length}
+      <div class="bar picked" role="toolbar" aria-label={t("list.picked", { count: chosen.length })}>
+        <strong role="status">{t("list.pickedCount", { count: chosen.length })}</strong>
+        <span class="ends">
+          <Button variant="quiet" onclick={() => archive()} aria-label={t("message.archive")} title="{t('message.archive')} (E)"><Icon name="archive" /></Button>
+          <Button variant="quiet" onclick={() => trash()} aria-label={t("message.delete")} title="{t('message.delete')} (Delete)"><Icon name="trash" /></Button>
+          <Button variant="quiet" id="more" onclick={() => openMenu("more")} aria-haspopup="menu" title="{t('command.more')} (M)">{t("message.more")}</Button>
+          <Button variant="quiet" onclick={() => (picked = [])} aria-label={t("list.pickNone")} title="{t('list.pickNone')} (Esc)">×</Button>
+        </span>
+      </div>
+    {:else}
+      <div class="bar" class:none={!open}>
+        <span class="narrow"><Button variant="quiet" onclick={() => (foldersOpen = true)} aria-label={t("folders")}><Icon name="menu" />{title}</Button></span>
+        <strong class="wide">{title}</strong>
+        <span class="ends">
+          {#if open && role() !== "drafts"}<Button variant="quiet" id="view" onclick={openViewMenu} aria-haspopup="menu">{t("list.view")}</Button>{/if}
+          <span class="narrow"><Button variant="quiet" onclick={() => compose()} aria-label={t("command.compose")} title="{t('command.compose')} (C)"><Icon name="compose" /></Button></span>
+        </span>
+      </div>
+    {/if}
     {#if filter}
       <p class="filter" role="status">
         {t(filter === "unread" ? "list.onlyUnread" : "list.onlyFlagged")}
         <Button variant="quiet" onclick={() => showOnly(null)}>{t("list.showAll")}</Button>
       </p>
-    {/if}
-    {#if chosen.length}
-      <div class="picked" role="toolbar" aria-label={t("list.picked", { count: chosen.length })}>
-        <strong role="status">{t("list.picked", { count: chosen.length })}</strong>
-        <Button variant="quiet" onclick={() => (picked = [])}>{t("list.pickNone")}</Button>
-        <span class="picked-actions">
-          <Button variant="quiet" onclick={() => archive()} title="{t('message.archive')} (E)">{t("message.archive")}</Button>
-          <Button variant="quiet" onclick={() => trash()} title="{t('message.delete')} (Delete)">{t("message.delete")}</Button>
-          <Button variant="quiet" id="more" onclick={() => openMenu("more")} aria-haspopup="menu" title="{t('command.more')} (M)">{t("message.more")}</Button>
-        </span>
-      </div>
     {/if}
     {#if accounts.some((a) => a.firstSync)}<p class="muted" role="status">{t("list.firstSync")}</p>{/if}
     {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
@@ -1167,17 +1287,19 @@
     {/each}
     {#if role() === "drafts"}
       <ul aria-label={t("drafts.local")}>
-        {#each drafts as draft (draft.id)}
+        {#each drafts.filter((d) => !discarding.includes(d.id)) as draft (draft.id)}
           <li>
             <button onclick={() => write(draft.id)}>
-              <span class="row">
-                <span class="from">
-                  {t("drafts.to", { names: names(draft.message.to) || t("drafts.nobody") })}
+              <span class="text">
+                <span class="row">
+                  <span class="from">
+                    {t("drafts.to", { names: names(draft.message.to) || t("drafts.nobody") })}
+                  </span>
+                  <time>{draft.saved ? "" : t("drafts.notSaved")}</time>
                 </span>
-                <time>{draft.saved ? "" : t("drafts.notSaved")}</time>
+                <span class="subject">{draft.message.subject || t("noSubject")}</span>
+                <span class="preview">{draft.message.text}</span>
               </span>
-              <span class="subject">{draft.message.subject || t("noSubject")}</span>
-              <span class="preview">{draft.message.text}</span>
             </button>
           </li>
         {/each}
@@ -1218,7 +1340,7 @@
                       {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
                       {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
                       {#if all.some((e) => e.hasAttachment)}<span class="clip" role="img" aria-label={t("attachments")} title={t("attachments")}><Icon name="paperclip" size={12} /></span>{/if}
-                      <time>{inList(email.receivedAt, today)}</time>
+                      {@render arrived(email)}
                     </span>
                   </span>
                   <span class="subject">{email.subject || t("noSubject")}</span>
@@ -1253,7 +1375,7 @@
                             {#if place}<span class="place">{place}</span>{/if}
                             {#if !one.flags.seen}<span class="dot" aria-label={t("list.unread")}></span>{/if}
                             {#if one.hasAttachment}<span class="clip" role="img" aria-label={t("attachments")} title={t("attachments")}><Icon name="paperclip" size={12} /></span>{/if}
-                            <time>{inList(one.receivedAt, today)}</time>
+                            {@render arrived(one)}
                           </span>
                         </span>
                         <span class="preview">{one.preview}</span>
@@ -1319,7 +1441,7 @@
       {#if message?.remoteBlocked}
         <p class="banner">
           {t("message.remoteBlocked")}
-          <Button onclick={loadOnce}>{t("message.loadOnce")}</Button>
+          <Button onclick={() => ((loadRemote = true), redraw())}>{t("message.loadOnce")}</Button>
           <Button onclick={trustSender}>{t("message.alwaysLoad", { sender: reading.from[0]?.email ?? "" })}</Button>
         </p>
       {/if}
@@ -1337,7 +1459,7 @@
 
 {#if menu}
   {#key menu.kind}
-    <Menu label={t(menu.kind === "move" ? "message.moveTo" : menu.kind === "view" ? "list.view" : "message.more")} x={menu.x} y={menu.y} items={menuItems(menu)} onclose={() => (menu = null)} />
+    <Menu label={t(menu.kind === "move" ? "message.moveTo" : menu.kind === "snooze" ? "snooze" : menu.kind === "view" ? "list.view" : "message.more")} x={menu.x} y={menu.y} items={menuItems(menu)} onclose={() => (menu = null)} />
   {/key}
 {/if}
 
@@ -1358,7 +1480,18 @@
 {/if}
 
 {#if ruling}
-  <Rules {dockpost} account={ruling.account} folders={folders[ruling.account.id] ?? []} from={ruling.from} onclose={() => (ruling = null)} />
+  <Rules {dockpost} account={ruling.account} folders={folders[ruling.account.id] ?? []} from={ruling.from} onclose={() => (ruling = null)} onchanged={() => void load()} />
+{/if}
+
+{#if snoozing}
+  <SnoozeDialog
+    onclose={() => (snoozing = null)}
+    onpick={(until) => {
+      const emails = snoozing!;
+      snoozing = null;
+      void snooze(until, emails);
+    }}
+  />
 {/if}
 
 {#if toast}
@@ -1517,17 +1650,12 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 6px 6px 14px;
-    border-bottom: 1px solid var(--line);
     background: var(--paper);
   }
-  .picked-actions {
-    flex-basis: 100%;
-    margin-left: -10px;
+  .picked strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .text {
     flex: 1;
@@ -1764,7 +1892,7 @@
     flex: 1;
     width: 100%;
     border: 0;
-    background: #fff;
+    background: var(--paper);
   }
   .muted {
     color: var(--muted);

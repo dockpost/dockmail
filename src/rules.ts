@@ -1,4 +1,4 @@
-import type { Mailbox, Rule } from "@dockpost/sdk";
+import type { Dockpost, Email, Mailbox, Rule } from "@dockpost/sdk";
 
 import { t } from "./i18n.svelte";
 
@@ -20,3 +20,29 @@ export const does = (rule: Rule, folders: Mailbox[]): string =>
     ...(rule.moveTo ? [t("rules.moves", { name: folders.find((f) => f.id === rule.moveTo)?.name ?? t("rules.folderGone") })] : []),
     ...(rule.markSeen ? [t("rules.marksRead")] : []),
   ].join(", ");
+
+const holds = (texts: string[], ...within: (string | null)[]) =>
+  !texts.length || texts.some((text) => within.some((w) => w?.toLowerCase().includes(text.toLowerCase())));
+
+/** Whether a rule means this message, as the server would find when it arrives. */
+// ponytail: the list does not know Cc, so a rule for "To or Cc" misses who is only in Cc.
+export const fits = (rule: Rule, email: Pick<Email, "from" | "to" | "subject">): boolean =>
+  holds(rule.from, ...email.from.flatMap((p) => [p.name, p.email])) &&
+  holds(rule.to, ...email.to.flatMap((p) => [p.name, p.email])) &&
+  holds(rule.subject, email.subject);
+
+const PAGE = 500;
+
+/** Does to the messages in the inbox what the rule does to new ones, and tells to how many. */
+export async function applyTo(dockpost: Dockpost, account: string, inbox: string, rule: Rule): Promise<number> {
+  const emails: string[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const page = await dockpost.mail.emails({ account, mailbox: inbox, offset, limit: PAGE });
+    emails.push(...page.filter((email) => fits(rule, email)).map((e) => e.id));
+    if (page.length < PAGE) break;
+  }
+  if (!emails.length) return 0;
+  if (rule.markSeen) await dockpost.mail.mark({ account, emails, seen: true });
+  if (rule.moveTo) await dockpost.mail.move({ account, emails, from: inbox, to: rule.moveTo });
+  return emails.length;
+}

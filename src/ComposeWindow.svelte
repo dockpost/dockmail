@@ -6,7 +6,7 @@
   import type { ComposeWindow } from "./format";
   import { when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
-  import { type Held, takeBack } from "./later";
+  import { findDraft, type Held, takeBack } from "./later";
 
   /** A message being written, alone in a window of its own. */
   let { dockpost, writing }: { dockpost: Dockpost; writing: ComposeWindow } = $props();
@@ -15,23 +15,27 @@
 
   // svelte-ignore state_referenced_locally
   let current: Pick<ComposeWindow, "account" | "draft" | "message" | "sendAt"> = $state(writing);
-  /** The message on its way, while it can still be taken back here. */
-  let held: Held | null = $state(null);
+  /** What just happened to the message, while it can still be undone here. */
+  let ending: { text: string; back: () => Promise<typeof current> } | null = $state(null);
   let closing: ReturnType<typeof setTimeout> | undefined;
 
-  // Saved or discarded: the window has done its job. A sent message can be undone for a moment.
-  function done(result: { held?: Held }) {
-    if (!result.held) return close();
-    held = result.held;
-    closing = setTimeout(close, 6000);
+  // Saved: the window has done its job. Sending and discarding can be undone for a moment.
+  function done({ held, discarded }: { held?: Held; discarded?: { account: string; draft: string } }) {
+    if (held) {
+      ending = { text: held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending"), back: () => takeBack(dockpost, held) };
+      closing = setTimeout(close, 6000);
+    } else if (discarded) {
+      ending = { text: t("toast.discarded"), back: () => findDraft(dockpost, discarded.account, discarded.draft) };
+      closing = setTimeout(() => dockpost.mail.discardDraft(discarded).then(close, (e) => (error = errorMessage(e))), 6000);
+    } else close();
   }
 
   async function undo() {
-    if (!held) return;
+    if (!ending) return;
     clearTimeout(closing);
     try {
-      current = await takeBack(dockpost, held);
-      held = null;
+      current = await ending.back();
+      ending = null;
     } catch (e) {
       error = e instanceof DockpostError && e.code === "invalid-params" ? t("toast.tooLate") : errorMessage(e);
     }
@@ -49,9 +53,9 @@
 
 <main>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if held}
+  {#if ending}
     <p class="held" role="status">
-      {held.sendAt ? t("toast.later", { when: when(held.sendAt) }) : t("toast.sending")}
+      {ending.text}
       <Button onclick={undo}>{t("toast.undo")}</Button>
     </p>
   {:else}<Compose {dockpost} account={current.account} draft={current.draft} message={current.message} planned={current.sendAt} onclose={done} move={dock} />{/if}
