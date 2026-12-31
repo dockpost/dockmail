@@ -22,17 +22,18 @@ const ROLE_ICONS: Record<NonNullable<Mailbox["role"]>, IconName> = {
   sent: "send",
   junk: "ban",
   trash: "trash",
+  snoozed: "clock",
 };
 
 export const iconOf = (folder: Mailbox, settings: FolderSettings): IconName =>
   settings.icons[folder.id] ?? (folder.role ? ROLE_ICONS[folder.role] : "folder");
 
-/** The same folders with the inbox called `name`: IMAP has one word for it in every language. */
-export const withInboxNamed = (folders: readonly Mailbox[], name: string): Mailbox[] =>
-  folders.map((f) => (f.role === "inbox" ? { ...f, name } : f));
+/** The same folders with some called by `names`: those every server has in one language only. */
+export const withNames = (folders: readonly Mailbox[], names: Partial<Record<NonNullable<Mailbox["role"]>, string>>): Mailbox[] =>
+  folders.map((f) => ({ ...f, name: (f.role && names[f.role]) || f.name }));
 
 /** The folders every mailbox has, in the order they come before all others. */
-const STANDARD: Mailbox["role"][] = ["inbox", "drafts", "sent", "archive", "junk", "trash"];
+const STANDARD: Mailbox["role"][] = ["inbox", "snoozed", "drafts", "sent", "archive", "junk", "trash"];
 
 /** The folders in the user's order; those it does not name yet follow, the standard ones first, then in the server's order. */
 export function arrange(folders: readonly Mailbox[], settings: FolderSettings): Mailbox[] {
@@ -109,6 +110,12 @@ export function isWithin(folders: readonly Mailbox[], id: string, above: string)
     seen.add(at);
   }
   return false;
+}
+
+/** The settings with `id` and all it is in expanded, so that what is inside shows. */
+export function expandedTo(folders: readonly Mailbox[], settings: FolderSettings, id: string): string[] {
+  const above = folders.filter((f) => isWithin(folders, id, f.id)).map((f) => f.id);
+  return [...new Set([...settings.expanded, ...above])];
 }
 
 /** The folders that share `folder`'s parent, in the user's order, as IDs. */

@@ -24,7 +24,8 @@
     kind: "create" | "change" | "delete";
     folder: Mailbox;
     onclose: () => void;
-    ondone: (done: string) => void;
+    /** With the folder it is in now, if it is in one. */
+    ondone: (done: string, inside: string | null) => void;
   } = $props();
 
   // Another folder or question is another component.
@@ -57,7 +58,7 @@
       } else {
         await dockpost.mail.removeFolder({ account, mailbox: folder.id });
       }
-      ondone(t(kind === "delete" && trashed ? "folder.done.gone" : `folder.done.${kind}`, { name: name.trim() || folder.name }));
+      ondone(t(kind === "delete" && trashed ? "folder.done.gone" : `folder.done.${kind}`, { name: name.trim() || folder.name }), kind === "delete" ? null : into);
     } catch (e) {
       error = errorMessage(e);
       busy = false;

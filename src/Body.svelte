@@ -1,19 +1,23 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
   import type { Dockpost, EmailRef, RenderedMessage } from "@dockpost/sdk";
+  import { untrack } from "svelte";
 
   import Attachments from "./Attachments.svelte";
   import { errorMessage, t } from "./i18n.svelte";
   import Placeholder from "./Placeholder.svelte";
+  import { theme } from "./theme.svelte";
 
   /** A message's attachments and text, loaded when it is drawn; `from` is its sender's address. */
   let { dockpost, ref, from, rendered = $bindable(null) }: { dockpost: Dockpost; ref: EmailRef; from: string; rendered?: RenderedMessage | null } = $props();
 
   let error: string | null = $state(null);
 
-  async function load(loadRemote = false) {
+  let loadRemote = false;
+
+  async function load() {
     try {
-      rendered = await dockpost.mail.message(ref, { loadRemote });
+      rendered = await dockpost.mail.message(ref, { loadRemote, dark: theme.dark });
       error = rendered ? null : t("message.gone");
     } catch (e) {
       error = errorMessage(e);
@@ -29,7 +33,11 @@
     }
   }
 
-  void load();
+  // Anew when the theme changes: the page has its colours from the core.
+  $effect(() => {
+    void theme.dark;
+    untrack(() => void load());
+  });
 </script>
 
 <Attachments {dockpost} {ref} />
@@ -37,7 +45,7 @@
 {#if rendered?.remoteBlocked}
   <p class="banner">
     {t("message.remoteBlocked")}
-    <Button onclick={() => load(true)}>{t("message.loadOnce")}</Button>
+    <Button onclick={() => ((loadRemote = true), load())}>{t("message.loadOnce")}</Button>
     <Button onclick={trustSender}>{t("message.alwaysLoad", { sender: from })}</Button>
   </p>
 {/if}
@@ -66,6 +74,6 @@
     flex: 1;
     width: 100%;
     border: 0;
-    background: #fff;
+    background: var(--paper);
   }
 </style>

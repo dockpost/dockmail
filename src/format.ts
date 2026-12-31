@@ -13,7 +13,7 @@ export const when = (iso: string) => new Date(iso).toLocaleString(lang.current, 
 export function inList(iso: string, today: number): string {
   const at = new Date(iso);
   const days = Math.round((new Date(iso).setHours(0, 0, 0, 0) - today) / 86_400_000) || 0;
-  if (days !== 0 && days !== -1) return when(iso);
+  if (Math.abs(days) > 1) return when(iso);
   const name = new Intl.RelativeTimeFormat(lang.current, { numeric: "auto" }).format(days, "day");
   return `${name.charAt(0).toLocaleUpperCase(lang.current)}${name.slice(1)} ${time(at)}`;
 }

@@ -52,8 +52,8 @@
     unsigned?: boolean;
     /** The draft was just taken over from the server, which keeps its copy unless the user changes something. */
     resumed?: boolean;
-    /** `held` is the message on its way, which can still be taken back. */
-    onclose: (result: { held?: Held; discarded?: boolean; unplanned?: boolean; unchanged?: boolean }) => void;
+    /** `held` is the message on its way, which can still be taken back; `discarded` is still a draft, for whoever hears of it to remove. */
+    onclose: (result: { held?: Held; discarded?: { account: string; draft: string }; unplanned?: boolean; unchanged?: boolean }) => void;
     /** Moves the message to another window, after saving it: a label, and where it goes. */
     move?: { label: string; to: (state: ComposeWindow) => Promise<void> };
   } = $props();
@@ -227,6 +227,10 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The user changed something, files included. */
   let touched = false;
+  /** Not a draft from before: closed without the user having added anything, it leaves none. */
+  // svelte-ignore state_referenced_locally
+  const fresh = !draft;
+  let written = false;
 
   function current(): { message: OutgoingMessage; invalid: string[] } {
     const toList = parseRecipients(to);
@@ -255,7 +259,7 @@
   }
 
   function changed() {
-    touched = true;
+    touched = written = true;
     status = "";
     clearTimeout(timer);
     timer = setTimeout(() => save().catch((e) => (error = errorMessage(e))), 1500);
@@ -268,6 +272,7 @@
     try {
       await save();
       files = await dockpost.mail.attach({ account: from, draft: draft!, from: source });
+      if (files.length) written = true;
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -304,7 +309,7 @@
   }
 
   async function detach(file: DraftFile) {
-    touched = true;
+    touched = written = true;
     try {
       files = await dockpost.mail.detach({ account: from, draft: draft!, file: file.id });
     } catch (e) {
@@ -364,6 +369,10 @@
         onclose({ unchanged: true });
         return true;
       }
+      if (fresh && !written) {
+        await abandon();
+        return true;
+      }
       await save();
       onclose({ unplanned: Boolean(planned) });
       return true;
@@ -371,6 +380,13 @@
       error = errorMessage(e);
       return false;
     }
+  }
+
+  /** Closes a form the user added nothing to. */
+  async function abandon() {
+    clearTimeout(timer);
+    if (draft) await dockpost.mail.discardDraft({ account: from, draft });
+    onclose({ unchanged: true });
   }
 
   async function moveAway() {
@@ -392,8 +408,10 @@
     await taking;
     clearTimeout(timer);
     try {
-      if (draft) await dockpost.mail.discardDraft({ account: from, draft });
-      onclose({ discarded: true });
+      if (fresh && !written) return await abandon();
+      // With what was typed last, which an undo brings back.
+      if (!draft || !status) await save();
+      onclose({ discarded: { account: from, draft: draft! } });
     } catch (e) {
       error = errorMessage(e);
     }

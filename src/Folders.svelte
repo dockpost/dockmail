@@ -3,7 +3,7 @@
   import type { Account, Mailbox, Dockpost } from "@dockpost/sdk";
   import { slide } from "svelte/transition";
 
-  import { type FolderSettings, NO_SETTINGS, arrange, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
+  import { type FolderSettings, NO_SETTINGS, arrange, expandedTo, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import FolderDialog from "./FolderDialog.svelte";
@@ -286,8 +286,9 @@
     {kind}
     {folder}
     onclose={() => (asking = null)}
-    ondone={(done) => {
+    ondone={(done, inside) => {
       asking = null;
+      if (inside) save(account, { expanded: expandedTo(folders[account] ?? [], mine(account), inside) });
       onchanged(account, done);
     }}
   />

@@ -1,11 +1,17 @@
 id          = "dockpost.mail-classic"
-version     = "0.15.0"
+version     = "0.16.0"
 key         = "RWRtZuvlVrvlvGNoqGd7gfbGBwNwriiML3CuRaXeGEVFcNRLtU1bTzUP"
 provides    = ["mail.view"]
-requires    = ["mail.store ^1.10"]
-permissions = ["mail:read", "mail:write", "mail:send"]
+requires    = ["mail.store ^1.11"]
+permissions = ["mail:read", "mail:write", "mail:send", "contacts:read"]
 languages   = ["en", "de", "es", "fr", "hi", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"]
 
 [contributes.rail]
 icon  = "mail.svg"
 title = "Mail"
+
+[[contributes.actions]]
+id      = "write"
+title   = "New message"
+titles  = { de = "Neue Nachricht", es = "Mensaje nuevo", fr = "Nouveau message", hi = "नया संदेश", it = "Nuovo messaggio", ja = "新規メッセージ", ko = "새 메시지", nl = "Nieuw bericht", pl = "Nowa wiadomość", pt = "Nova mensagem", ru = "Новое сообщение", tr = "Yeni ileti", zh = "新邮件" }
+accepts = "address"

@@ -1,19 +1,12 @@
-import type { Mailbox, Rule } from "@dockpost/sdk";
 import { expect, it } from "vitest";
 
-import { does, EMPTY, looksFor, texts } from "./rules";
+import { EMPTY, fits } from "./rules";
 
-const news: Mailbox = { id: "n", name: "News", parent: null, role: null, sortOrder: 0, total: 0, unread: 0 };
-
-it("takes the texts between semicolons, each once", () => {
-  expect(texts(" news@example.com; ;Hello, you;news@example.com")).toEqual(["news@example.com", "Hello, you"]);
-  expect(texts(" ")).toEqual([]);
-});
-
-it("says in words what a rule looks for and does", () => {
-  const rule: Rule = { ...EMPTY, from: ["news@", "press@"], subject: ["Offer"], moveTo: "n", markSeen: true };
-
-  expect(looksFor(rule)).toBe("From contains “news@” or “press@” and Subject contains “Offer”");
-  expect(does(rule, [news])).toBe("Move to News, Mark as read");
-  expect(does(rule, [])).toContain("no longer there");
+it("a rule means a message by one text of each field it names, in any case", () => {
+  const email = { from: [{ name: "Shop", email: "news@shop.example" }], to: [{ name: null, email: "jane@example.com" }], subject: "Your Order" };
+  const rule = (change: object) => fits({ ...EMPTY, ...change }, email);
+  expect(rule({ from: ["bank", "SHOP.example"] })).toBe(true);
+  expect(rule({ from: ["shop"], subject: ["order"] })).toBe(true);
+  expect(rule({ from: ["shop"], subject: ["invoice"] })).toBe(false);
+  expect(rule({ to: ["joe"] })).toBe(false);
 });

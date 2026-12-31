@@ -1,7 +1,7 @@
 import type { Mailbox } from "@dockpost/sdk";
 import { describe, expect, it } from "vitest";
 
-import { NO_SETTINGS, arrange, iconOf, isWithin, moveBefore, siblings, tree, withInboxNamed } from "./folders";
+import { NO_SETTINGS, arrange, iconOf, isWithin, expandedTo, moveBefore, siblings, tree, withNames } from "./folders";
 
 const folder = (id: string, sortOrder: number, role: Mailbox["role"] = null, parent: string | null = null): Mailbox => ({
   id,
@@ -18,7 +18,7 @@ const ids = (list: Mailbox[]) => list.map((f) => f.id);
 
 describe("folder arrangement", () => {
   it("names only the inbox in the user's language", () => {
-    expect(withInboxNamed(folders, "Posteingang").map((f) => f.name)).toEqual(["trash", "Posteingang", "work"]);
+    expect(withNames(folders, { inbox: "Posteingang", snoozed: "Später" }).map((f) => f.name)).toEqual(["trash", "Posteingang", "work"]);
   });
 
   it("puts the standard folders first, then follows the server's order", () => {
@@ -61,6 +61,11 @@ describe("folder arrangement", () => {
     expect(placed(tree(nested, NO_SETTINGS, false, "2026"))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
     const [inbox] = tree(nested, NO_SETTINGS);
     expect([inbox!.parent, inbox!.expanded]).toEqual([true, false]);
+  });
+
+  it("opens every folder on the way to one, for what was just moved there", () => {
+    const settings = { ...NO_SETTINGS, expanded: expandedTo(nested, NO_SETTINGS, "receipts") };
+    expect(placed(tree(nested, settings))).toEqual(["0:inbox", "1:receipts", "2:2026", "0:work", "0:lost"]);
   });
 
   it("hides a hidden folder's subfolders with it, unless editing", () => {
