@@ -59,7 +59,7 @@
   </div>
   {#if open}
     <div class="to"><Addressees to={recipients?.to ?? email.to} cc={recipients?.cc} /></div>
-    <Body {dockpost} {ref} from={email.from[0]?.email ?? ""} />
+    <Body {dockpost} {ref} from={email.from[0]?.email ?? ""} attached={email.hasAttachment} />
   {/if}
 </section>
 

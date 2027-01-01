@@ -81,6 +81,11 @@
     editor.innerHTML = message.html ?? fromText(message.text);
     // Not `autofocus`: Svelte skips it while the button that opened the form has the focus.
     (to ? editor : toInput)?.focus();
+    // Back in a draft, the user goes on where the text ends; below a quote nobody writes.
+    if (draft && to && !editor.querySelector("blockquote")) {
+      getSelection()?.selectAllChildren(editor);
+      getSelection()?.collapseToEnd();
+    }
     if (forwarding) taking = takeFiles(forwarding);
     if (late) arriving = takeLate(late);
     // On Linux the files dropped on the window wait in the core.
@@ -214,6 +219,8 @@
   let status = $state("");
   let error: string | null = $state(null);
   let busy = $state(false);
+  /** The user sent the message: the form is out of sight, and back only if that fails. */
+  let leaving = $state(false);
   /** The forwarded message's attachments are on their way into the draft. */
   let takingFiles = $state(false);
   /** The original to quote is on its way, and takes a moment. */
@@ -345,13 +352,14 @@
       error = t("compose.noRecipient");
       return;
     }
-    busy = true;
+    busy = leaving = true;
     try {
       await save();
       const sendAt = (at ?? new Date(Date.now() + UNDO_MS)).toISOString();
       const { id } = await dockpost.mail.send({ account: from, draft: draft!, sendAt });
       onclose({ held: { account: from, id: id!, sendAt: at && sendAt } });
     } catch (e) {
+      leaving = false;
       status = "";
       error = errorMessage(e);
     } finally {
@@ -467,8 +475,9 @@
   }
 </script>
 
+{#if leaving}<p class="leaving muted" role="status">{t("toast.sending")}</p>{/if}
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="compose" aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown} ondragover={dragover} ondrop={drop}>
+<form class="compose" hidden={leaving} aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown} ondragover={dragover} ondrop={drop}>
   <label>
     <span>{t("compose.from")}</span>
     <select value={from} disabled={busy} onchange={(e) => changeSender(e.currentTarget.value)}>
@@ -550,6 +559,12 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+  }
+  .compose[hidden] {
+    display: none;
+  }
+  .leaving {
+    margin: auto;
   }
   label {
     display: flex;
@@ -708,6 +723,7 @@
   }
   footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding: 10px 20px;

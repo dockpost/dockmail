@@ -4,7 +4,7 @@
 
   import Addressees from "./Addressees.svelte";
   import Body from "./Body.svelte";
-  import { type MessageWindow, sender, senderAddress, when } from "./format";
+  import { type Asked, type MessageWindow, sender, senderAddress, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import { printMessage } from "./print";
 
@@ -25,18 +25,33 @@
 
   const print = () => printMessage(dockpost, ref, message, recipients, rendered).catch((e) => (error = errorMessage(e)));
 
+  /** The main window has the form, the folders and Undo, so this one hands over and closes. */
+  function ask(what: Asked["what"]) {
+    if (!message.whole) return;
+    const asked: Asked = { kind: "asked", what, account: message.account, email: message.whole };
+    dockpost.shell.closeWindow($state.snapshot(asked)).catch((e) => (error = errorMessage(e)));
+  }
+
   void loadRecipients();
 </script>
 
 <article aria-label={t("message")}>
   <header>
-    <span class="tools"><Button variant="quiet" onclick={print}>{t("message.print")}</Button></span>
     <h1>{message.subject || t("noSubject")}</h1>
     <p class="muted">{sender(message)}{senderAddress(message) && ` <${senderAddress(message)}>`} · {when(message.receivedAt)}</p>
     <Addressees to={recipients?.to ?? message.to ?? []} cc={recipients?.cc} />
+    <div class="tools">
+      {#if message.whole}
+        <Button variant="quiet" onclick={() => ask("reply")}>{t("message.reply")}</Button>
+        <Button variant="quiet" onclick={() => ask("all")}>{t("message.replyAll")}</Button>
+        <Button variant="quiet" onclick={() => ask("forward")}>{t("message.forward")}</Button>
+        <Button variant="quiet" onclick={() => ask("delete")}>{t("message.delete")}</Button>
+      {/if}
+      <Button variant="quiet" onclick={print}>{t("message.print")}</Button>
+    </div>
   </header>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <Body {dockpost} {ref} from={message.from[0]?.email ?? ""} bind:rendered />
+  <Body {dockpost} {ref} from={message.from[0]?.email ?? ""} attached={message.whole?.hasAttachment} bind:rendered />
 </article>
 
 <style>
@@ -50,7 +65,10 @@
     border-bottom: 1px solid var(--line);
   }
   .tools {
-    float: right;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 6px 0 0 -8px;
   }
   h1 {
     margin: 0 0 4px;

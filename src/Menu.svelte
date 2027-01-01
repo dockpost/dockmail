@@ -30,8 +30,27 @@
     if (opener instanceof HTMLElement) opener.focus();
   }
 
+  let typed = "";
+  let typing: ReturnType<typeof setTimeout> | undefined;
+
+  /** Typing goes to the first entry that starts so, or else has it somewhere. */
+  function jump(key: string) {
+    clearTimeout(typing);
+    typing = setTimeout(() => (typed = ""), 1000);
+    typed += key.toLocaleLowerCase();
+    const at = (found: (label: string) => boolean) => items.findIndex((i) => !i.disabled && found(i.label.toLocaleLowerCase()));
+    const starts = at((label) => label.startsWith(typed));
+    const index = starts === -1 ? at((label) => label.includes(typed)) : starts;
+    element?.querySelectorAll<HTMLButtonElement>("button")[index]?.focus();
+  }
+
   function onkeydown(event: KeyboardEvent) {
     event.stopPropagation();
+    if (event.key.length === 1 && (event.key !== " " || typed) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      jump(event.key);
+      return;
+    }
     if (event.key === "Escape" || event.key === "Tab") {
       event.preventDefault();
       close();
@@ -58,7 +77,7 @@
   {onkeydown}
 >
   {#each items as item, index (index)}
-    <button role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} aria-label={item.label} class:apart={item.apart} disabled={item.disabled} onclick={() => (close(), item.run())}>
+    <button role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} aria-label={item.label} class:apart={item.apart} disabled={item.disabled} onpointermove={(e) => e.currentTarget.focus()} onclick={() => (close(), item.run())}>
       {#if item.checked !== undefined}<span class="check" aria-hidden="true">{item.checked ? "✓" : ""}</span>{/if}{item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}
     </button>
   {/each}
@@ -113,9 +132,12 @@
     opacity: 0.35;
     cursor: default;
   }
-  button:hover:not(:disabled),
-  button:focus-visible {
-    background: var(--hover);
+  button:focus {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  button:focus :is(kbd, .check) {
+    color: inherit;
   }
   .check {
     width: 12px;
