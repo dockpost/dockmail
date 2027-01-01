@@ -312,5 +312,11 @@
   "invitation.monthly": "매월",
   "invitation.yearly": "매년",
   "invitation.every": "{time}마다",
-  "invitation.until": "{date}까지"
+  "invitation.until": "{date}까지",
+  "guestAnswer": "초대에 대한 답변",
+  "guestAnswer.accepted": "{name} 님이 초대를 수락했습니다",
+  "guestAnswer.tentative": "{name} 님이 참석할 수도 있습니다",
+  "guestAnswer.declined": "{name} 님이 초대를 거절했습니다",
+  "guestAnswer.outdated": "이후에 새 답변이 왔거나 일정이 변경되었습니다.",
+  "guestAnswer.doubtful": "일정에 표시되지 않습니다. {email}은(는) 초대받지 않았거나 다른 사람이 답변을 보냈습니다."
 }

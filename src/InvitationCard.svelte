@@ -1,18 +1,21 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Dockpost, EmailRef, Invitation, InvitationAction } from "@dockpost/sdk";
+  import type { Action, Dockpost, EmailRef, GuestAnswer, Invitation, InvitationAction } from "@dockpost/sdk";
 
   import { meetingTime, repeats } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
 
-  /** The meeting a message invites to, with the answers to it; nothing shows if there is none. */
+  /** The meeting a message invites to, with the answers to it, or what a guest answered; nothing shows if there is none. */
   let { dockpost, ref, onanswer }: { dockpost: Dockpost; ref: EmailRef; onanswer?: () => void } = $props();
 
   const LABELS: Record<InvitationAction, string> = { accepted: "accept", tentative: "maybe", declined: "decline", added: "add", removed: "remove" };
   const ANSWERS: Partial<Record<InvitationAction, string>> = { accepted: "accepted", tentative: "maybe", declined: "declined" };
 
   let meeting = $state<Invitation | null>(null);
+  let reply = $state<GuestAnswer | null>(null);
+  /** What shows a day, such as the calendar. */
+  let calendar = $state<Action | null>(null);
   /** On its way: it shows as done already. */
   let sending = $state(false);
   let error: string | null = $state(null);
@@ -26,10 +29,21 @@
 
   // Without an answer, such as offline, the message shows as any other. Another message is another component.
   // svelte-ignore state_referenced_locally
-  dockpost.mail.invitation(ref).then(
-    (found) => (meeting = found),
+  dockpost.mail.invitation({ ...ref, answers: true }).then(
+    (found) => {
+      if (found?.kind === "answer") reply = found;
+      else meeting = found;
+      // A window of its own has no other views to show.
+      if (found && !dockpost.window) dockpost.actions.list("date").then(([first]) => (calendar = first ?? null), () => {});
+    },
     () => {},
   );
+
+  function show(at: Action, start: string) {
+    // The day it is here, as `YYYY-MM-DD`.
+    const date = start.length > 10 ? new Date(start).toLocaleDateString("sv") : start;
+    dockpost.actions.invoke(at, { date }).catch((e) => (error = errorMessage(e)));
+  }
 
   async function answer(action: InvitationAction) {
     if (!meeting || sending) return;
@@ -61,7 +75,27 @@
   }
 </script>
 
-{#if meeting}
+{#snippet day(start: string)}
+  {#if calendar}
+    {@const at = calendar}
+    <p><button class="link" onclick={() => show(at, start)}>{at.title}</button></p>
+  {/if}
+{/snippet}
+
+{#if reply}
+  {@const { guest, answer: said, state, title, allDay, start, end } = reply}
+  <section aria-label={t("guestAnswer")}>
+    <Icon name="calendar" size={18} />
+    <div class="about">
+      <p class="note">{t(`guestAnswer.${said}`, { name: guest.name || guest.email })}</p>
+      <h2>{title || t("noSubject")}</h2>
+      {#if start && end}<p>{meetingTime({ allDay, start, end })}</p>{/if}
+      {#if state === "outdated" || state === "doubtful"}<p class="muted">{t(`guestAnswer.${state}`, { email: guest.email })}</p>{/if}
+      {#if start}{@render day(start)}{/if}
+      {#if error}<p class="note" role="alert">{error}</p>{/if}
+    </div>
+  </section>
+{:else if meeting}
   <section aria-label={t("invitation")}>
     <Icon name="calendar" size={18} />
     <div class="about">
@@ -100,6 +134,7 @@
       {#if meeting.inCalendar !== null && !meeting.actions.length && meeting.state !== "outdated"}
         <p class="muted" role="status">{t(meeting.inCalendar ? "invitation.there" : "invitation.gone")}</p>
       {/if}
+      {@render day(meeting.start)}
       {#if error}<p class="note" role="alert">{error}</p>{/if}
       {#if missed}
         {@const { action, detail } = missed}
@@ -145,6 +180,17 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .link:hover {
+    text-decoration: underline;
   }
   .answers {
     display: flex;

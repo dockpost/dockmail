@@ -313,5 +313,11 @@
   "invitation.monthly": "Her ay",
   "invitation.yearly": "Her yıl",
   "invitation.every": "{time} arayla",
-  "invitation.until": "{date} tarihine kadar"
+  "invitation.until": "{date} tarihine kadar",
+  "guestAnswer": "Davetinize yanıt",
+  "guestAnswer.accepted": "{name} davetinizi kabul etti",
+  "guestAnswer.tentative": "{name} belki katılacak",
+  "guestAnswer.declined": "{name} davetinizi reddetti",
+  "guestAnswer.outdated": "Bundan sonra daha yeni bir yanıt geldi veya etkinlik değişti.",
+  "guestAnswer.doubtful": "Bu, etkinlikte görünmez: {email} davetli değil veya yanıtı başka biri gönderdi."
 }

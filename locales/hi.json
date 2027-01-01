@@ -313,5 +313,11 @@
   "invitation.monthly": "हर महीने",
   "invitation.yearly": "हर साल",
   "invitation.every": "हर {time}",
-  "invitation.until": "{date} तक"
+  "invitation.until": "{date} तक",
+  "guestAnswer": "आपके निमंत्रण का उत्तर",
+  "guestAnswer.accepted": "{name} ने आपका निमंत्रण स्वीकार किया",
+  "guestAnswer.tentative": "{name} शायद आएँ",
+  "guestAnswer.declined": "{name} ने आपका निमंत्रण अस्वीकार किया",
+  "guestAnswer.outdated": "इसके बाद नया उत्तर आया या इवेंट बदला गया।",
+  "guestAnswer.doubtful": "यह इवेंट में नहीं दिखता: {email} आमंत्रित नहीं है, या उत्तर किसी और ने भेजा है।"
 }
