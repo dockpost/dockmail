@@ -313,5 +313,11 @@
   "invitation.monthly": "Maandelijks",
   "invitation.yearly": "Jaarlijks",
   "invitation.every": "Om de {time}",
-  "invitation.until": "tot en met {date}"
+  "invitation.until": "tot en met {date}",
+  "guestAnswer": "Antwoord op je uitnodiging",
+  "guestAnswer.accepted": "{name} heeft je uitnodiging geaccepteerd",
+  "guestAnswer.tentative": "{name} komt misschien",
+  "guestAnswer.declined": "{name} heeft je uitnodiging afgewezen",
+  "guestAnswer.outdated": "Daarna kwam een nieuwer antwoord of is de afspraak gewijzigd.",
+  "guestAnswer.doubtful": "Dit staat niet bij de afspraak: {email} is niet uitgenodigd, of iemand anders heeft het antwoord gestuurd."
 }

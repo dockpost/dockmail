@@ -324,5 +324,11 @@
   "invitation.monthly": "Co miesiąc",
   "invitation.yearly": "Co rok",
   "invitation.every": "Co {time}",
-  "invitation.until": "do {date}"
+  "invitation.until": "do {date}",
+  "guestAnswer": "Odpowiedź na Twoje zaproszenie",
+  "guestAnswer.accepted": "{name} przyjmuje Twoje zaproszenie",
+  "guestAnswer.tentative": "{name} może przyjdzie",
+  "guestAnswer.declined": "{name} odrzuca Twoje zaproszenie",
+  "guestAnswer.outdated": "Później przyszła nowsza odpowiedź lub wydarzenie się zmieniło.",
+  "guestAnswer.doubtful": "Nie widać tego w wydarzeniu: {email} nie ma na liście gości lub odpowiedź wysłał ktoś inny."
 }

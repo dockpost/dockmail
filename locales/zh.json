@@ -312,5 +312,11 @@
   "invitation.monthly": "每月",
   "invitation.yearly": "每年",
   "invitation.every": "每 {time}",
-  "invitation.until": "直到 {date}"
+  "invitation.until": "直到 {date}",
+  "guestAnswer": "对您邀请的答复",
+  "guestAnswer.accepted": "{name}接受了您的邀请",
+  "guestAnswer.tentative": "{name}可能参加",
+  "guestAnswer.declined": "{name}拒绝了您的邀请",
+  "guestAnswer.outdated": "此后收到了更新的答复，或日程已更改。",
+  "guestAnswer.doubtful": "未显示在日程中：{email}不在受邀之列，或答复由他人发送。"
 }

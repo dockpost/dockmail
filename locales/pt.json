@@ -314,5 +314,11 @@
   "invitation.monthly": "Todos os meses",
   "invitation.yearly": "Todos os anos",
   "invitation.every": "A cada {time}",
-  "invitation.until": "até {date}"
+  "invitation.until": "até {date}",
+  "guestAnswer": "Resposta ao seu convite",
+  "guestAnswer.accepted": "{name} aceitou seu convite",
+  "guestAnswer.tentative": "{name} talvez compareça",
+  "guestAnswer.declined": "{name} recusou seu convite",
+  "guestAnswer.outdated": "Depois chegou uma resposta mais recente ou o evento foi alterado.",
+  "guestAnswer.doubtful": "Isso não aparece no evento: {email} não foi convidado, ou outra pessoa enviou a resposta."
 }

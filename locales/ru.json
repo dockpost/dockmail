@@ -324,5 +324,11 @@
   "invitation.monthly": "Ежемесячно",
   "invitation.yearly": "Ежегодно",
   "invitation.every": "Интервал: {time}",
-  "invitation.until": "до {date}"
+  "invitation.until": "до {date}",
+  "guestAnswer": "Ответ на ваше приглашение",
+  "guestAnswer.accepted": "{name} принимает ваше приглашение",
+  "guestAnswer.tentative": "{name}, возможно, придёт",
+  "guestAnswer.declined": "{name} отклоняет ваше приглашение",
+  "guestAnswer.outdated": "Позже пришёл новый ответ или событие изменилось.",
+  "guestAnswer.doubtful": "В событии это не отображается: {email} нет среди гостей или ответ отправил кто-то другой."
 }

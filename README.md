@@ -12,6 +12,8 @@ add-on based mail client:
   replying to one or all with the original quoted, forwarding, drafts, undoing a sent message
   or sending it later
 - a message in a window of its own, its source with all headers, and saving it as a file
+- answering invitations to meetings, seeing what guests answered to your own, and a way to that day
+  in the calendar
 - unsubscribing from mailing lists, printing
 - turning an email into an event, task or contact through other views' actions, and writing to
   someone another view names

@@ -312,5 +312,11 @@
   "invitation.monthly": "毎月",
   "invitation.yearly": "毎年",
   "invitation.every": "{time}ごと",
-  "invitation.until": "{date}まで"
+  "invitation.until": "{date}まで",
+  "guestAnswer": "招待への返答",
+  "guestAnswer.accepted": "{name}が招待を承諾しました",
+  "guestAnswer.tentative": "{name}が仮承諾しました",
+  "guestAnswer.declined": "{name}が招待を辞退しました",
+  "guestAnswer.outdated": "この後に新しい返答があったか、予定が変更されました。",
+  "guestAnswer.doubtful": "予定には反映されていません。{email}は招待されていないか、別の人が返答を送信しました。"
 }
