@@ -190,7 +190,7 @@
   async function loadFolders() {
     accounts = await dockpost.mail.accounts();
     for (const account of accounts) {
-      loaded[account.id] = await dockpost.mail.mailboxes(account.id);
+      await refreshCounts(account.id);
     }
     const known = (id: string) => accounts.some((a) => a.id === id);
     for (const id of Object.keys(loaded)) if (!known(id)) delete loaded[id];
@@ -535,22 +535,34 @@
     await refreshCounts(ref.account);
   }
 
+  /** The folders being marked as read; once the device says no more than this, it has marked them all. */
+  const clearing = new Map<string, number>();
+
   /** The folders' counts, which the core shifts with each local change. */
-  async function refreshCounts(account: string) {
-    loaded[account] = await dockpost.mail.mailboxes(account);
+  async function refreshCounts(account: string): Promise<void> {
+    const before = changes;
+    const list = await dockpost.mail.mailboxes(account);
+    if (changes !== before) return refreshCounts(account);
+    for (const f of list) if (f.unread > (clearing.get(keyOfFolder({ account, mailbox: f.id })) ?? Infinity)) f.unread = 0;
+    loaded[account] = list;
   }
 
   /** Sets a flag on many messages: shown at once, and the server follows. */
   async function mark(account: string, ids: string[], flags: { seen?: boolean; flagged?: boolean }) {
-    const marked = new Set(ids);
+    const [marked, counted] = [new Set(ids), new Set<string>()];
     const kept = [...left].filter(([key]) => JSON.parse(key)[0] === account).flatMap(([, folder]) => folder.emails);
     for (const email of [...(open?.account === account ? emails : []), ...(reading ? [reading] : []), ...kept]) {
-      if (marked.has(email.id)) Object.assign(email.flags, flags);
+      if (!marked.has(email.id)) continue;
+      if (!counted.has(email.id) && flags.seen !== undefined && flags.seen !== email.flags.seen) {
+        for (const f of loaded[account] ?? []) if (email.mailboxes.includes(f.id)) f.unread = Math.max(0, f.unread + (flags.seen ? -1 : 1));
+      }
+      counted.add(email.id);
+      Object.assign(email.flags, flags);
     }
-    const told = change(dockpost.mail.mark({ account, emails: ids, ...flags }));
     try {
-      // The device counts them at once; the server may take its time.
-      await Promise.all([told, refreshCounts(account)]);
+      await change(dockpost.mail.mark({ account, emails: ids, ...flags }));
+      // Not before: the device may answer this first, with the counts from before.
+      await refreshCounts(account);
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -561,23 +573,45 @@
 
   /** Marks every unread message in a folder as read. */
   async function markFolderRead(account: string, mailbox: string) {
-    const folder = loaded[account]?.find((f) => f.id === mailbox);
-    if (folder) folder.unread = 0;
+    const folder = () => loaded[account]?.find((f) => f.id === mailbox);
+    const show = (unread: number) => {
+      const f = folder();
+      if (f) f.unread = unread;
+    };
+    const before = folder()?.unread ?? 0;
     if (open?.account === account && open.mailbox === mailbox) unnoticed = false;
-    const unread: string[] = [];
+    // What shows goes first: reading through a large folder takes a while.
+    const shows = open?.account === account ? emails.filter((e) => !e.flags.seen && e.mailboxes.includes(mailbox)).map((e) => e.id) : [];
+    const unread = new Set(shows);
+    const key = keyOfFolder({ account, mailbox });
+    clearing.set(key, -1);
+    const first = shows.length ? mark(account, shows, { seen: true }) : undefined;
+    show(0);
     try {
       for (let offset = 0; ; offset += MAX_PAGE) {
         const page = await dockpost.mail.emails({ account, mailbox, offset, limit: MAX_PAGE });
-        unread.push(...page.filter((e) => !e.flags.seen).map((e) => e.id));
+        for (const e of page) if (!e.flags.seen) unread.add(e.id);
         if (page.length < MAX_PAGE) break;
       }
     } catch (e) {
       error = errorMessage(e);
+      clearing.delete(key);
       return refreshCounts(account);
     }
-    if (!unread.length) return refreshCounts(account);
-    notify(t("toast.markedRead", { name: folders[account]?.find((f) => f.id === mailbox)?.name ?? "" }), () => mark(account, unread, { seen: false }));
-    await mark(account, unread, { seen: true });
+    const all = [...unread];
+    if (all.length) notify(t("toast.markedRead", { name: folders[account]?.find((f) => f.id === mailbox)?.name ?? "" }), () => {
+      clearing.delete(key);
+      const told = mark(account, all, { seen: false });
+      show(before);
+      return told;
+    });
+    // New mail may come in meanwhile: that still counts.
+    clearing.set(key, before - all.length / 2);
+    const rest = all.slice(shows.length);
+    const then = rest.length ? mark(account, rest, { seen: true }) : undefined;
+    await Promise.all([first, then]);
+    clearing.delete(key);
+    await refreshCounts(account);
   }
 
   /** The picked messages in the list's order, or else the open conversation or message: what an action applies to. */
@@ -695,6 +729,8 @@
     });
     try {
       await Promise.all([change(dockpost.mail.move({ account, emails: ids, from, to: target.id })), refreshCounts(account)]);
+      // The device may have answered with the counts from before.
+      await refreshCounts(account);
     } catch (e) {
       toast = null;
       error = errorMessage(e);
