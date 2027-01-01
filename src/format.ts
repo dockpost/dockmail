@@ -1,4 +1,4 @@
-import type { Email, OutgoingMessage, Recipient } from "@dockpost/sdk";
+import type { Email, Invitation, OutgoingMessage, Recipient } from "@dockpost/sdk";
 
 import { lang, t } from "./i18n.svelte";
 
@@ -19,6 +19,26 @@ export function inList(iso: string, today: number): string {
 }
 
 export const time = (at: Date) => at.toLocaleTimeString(lang.current, { timeStyle: "short" });
+
+/** When a meeting is, in the reader's time zone. */
+export function meetingTime({ allDay, start, end }: Pick<Invitation, "allDay" | "start" | "end">): string {
+  const day = { weekday: "short", day: "numeric", month: "long", year: "numeric" } as const;
+  if (!allDay) return new Intl.DateTimeFormat(lang.current, { ...day, hour: "numeric", minute: "2-digit" }).formatRange(new Date(start), new Date(end));
+  // Its end is the day after the last one.
+  const last = new Date(`${end}T00:00`);
+  last.setDate(last.getDate() - 1);
+  const first = new Date(`${start}T00:00`);
+  return new Intl.DateTimeFormat(lang.current, day).formatRange(first, last < first ? first : last);
+}
+
+/** How a meeting repeats, such as `Every 2 weeks · until June 1, 2027`. */
+export function repeats({ frequency, interval, count, until }: NonNullable<Invitation["recurrence"]>): string {
+  const unit = { daily: "day", weekly: "week", monthly: "month", yearly: "year" }[frequency];
+  const span = new Intl.NumberFormat(lang.current, { style: "unit", unit, unitDisplay: "long" }).format(interval);
+  const often = interval > 1 ? t("invitation.every", { time: span }) : t(`invitation.${frequency}`);
+  const date = until && new Date(`${until}T00:00`).toLocaleDateString(lang.current, { dateStyle: "long" });
+  return [often, count && `${count}×`, date && t("invitation.until", { date })].filter(Boolean).join(" · ");
+}
 
 export const names = (people: Recipient[]) => people.map((p) => p.name || p.email).join(", ");
 
