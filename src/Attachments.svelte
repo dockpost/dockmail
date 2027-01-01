@@ -6,21 +6,24 @@
   import Icon from "./Icon.svelte";
 
   /** A message's attachments; one click opens one, or saves it if it could run something. */
-  let { dockpost, ref }: { dockpost: Dockpost; ref: EmailRef } = $props();
+  let { dockpost, ref, expected = false }: { dockpost: Dockpost; ref: EmailRef; /** The list says there are some: they get their place before they are known. */ expected?: boolean } = $props();
 
   let attachments: Attachment[] = $state([]);
   let status: string | null = $state(null);
+  let listed = $state(false);
 
   $effect(() => {
     const shown = ref;
     attachments = [];
     status = null;
+    listed = false;
     dockpost.mail
       .attachments(shown)
       .then((list) => {
         if (shown === ref) attachments = list.filter((a) => !a.embedded);
       })
-      .catch((e) => (status = errorMessage(e)));
+      .catch((e) => (status = errorMessage(e)))
+      .finally(() => shown === ref && (listed = true));
   });
 
   async function open(attachment: Attachment) {
@@ -44,8 +47,9 @@
   }
 </script>
 
-{#if attachments.length || status}
+{#if attachments.length || status || (expected && !listed)}
   <section aria-label={t("attachments")}>
+    {#if expected && !listed}<span class="file wait" aria-hidden="true">&nbsp;</span>{/if}
     {#each attachments as attachment (attachment.id)}
       {@const name = attachment.name ?? t("attachments.unnamed")}
       <span class="file">
@@ -78,6 +82,10 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     overflow: hidden;
+  }
+  .wait {
+    width: 160px;
+    border-style: dashed;
   }
   button {
     display: inline-flex;

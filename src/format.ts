@@ -1,4 +1,4 @@
-import type { OutgoingMessage, Recipient } from "@dockpost/sdk";
+import type { Email, OutgoingMessage, Recipient } from "@dockpost/sdk";
 
 import { lang, t } from "./i18n.svelte";
 
@@ -31,6 +31,21 @@ export interface MessageWindow {
   /** Missing in what another Dockpost add-on or an older version opened. */
   to?: Recipient[];
   receivedAt: string;
+  /** What the list knows, for what the main window does with it; without `to`, as a window takes 16 KiB only. */
+  whole?: Email;
+}
+
+/** What a message window asks the main window to do with its message as it closes. */
+export interface Asked {
+  kind: "asked";
+  what: "reply" | "all" | "forward" | "delete";
+  account: string;
+  email: Email;
+}
+
+export function isAsked(data: unknown): data is Asked {
+  const d = data as Asked | null;
+  return d?.kind === "asked" && typeof d.account === "string" && typeof d.email?.id === "string";
 }
 
 /** What a compose window holds, and hands back when it docks again. */

@@ -17,7 +17,7 @@
     width: 90%;
     height: 10px;
     border-radius: 5px;
-    background: var(--line);
+    background: color-mix(in srgb, var(--muted) 30%, transparent);
   }
   span:nth-child(3n + 2) {
     width: 75%;

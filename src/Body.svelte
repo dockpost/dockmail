@@ -9,7 +9,7 @@
   import { theme } from "./theme.svelte";
 
   /** A message's attachments and text, loaded when it is drawn; `from` is its sender's address. */
-  let { dockpost, ref, from, rendered = $bindable(null) }: { dockpost: Dockpost; ref: EmailRef; from: string; rendered?: RenderedMessage | null } = $props();
+  let { dockpost, ref, from, attached = false, rendered = $bindable(null) }: { dockpost: Dockpost; ref: EmailRef; from: string; attached?: boolean; rendered?: RenderedMessage | null } = $props();
 
   let error: string | null = $state(null);
 
@@ -40,7 +40,7 @@
   });
 </script>
 
-<Attachments {dockpost} {ref} />
+<Attachments {dockpost} {ref} expected={attached} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if rendered?.remoteBlocked}
   <p class="banner">

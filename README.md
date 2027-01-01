@@ -11,12 +11,14 @@ add-on based mail client:
 - writing with a signature, suggested addresses and attachments, also dropped on the message;
   replying to one or all with the original quoted, forwarding, drafts, undoing a sent message
   or sending it later
+- a message in a window of its own, its source with all headers, and saving it as a file
 - unsubscribing from mailing lists, printing
 - turning an email into an event, task or contact through other views' actions, and writing to
   someone another view names
 
 Everything a message offers beyond its toolbar is under "More" (M), and every action has a key,
-shown there and in Dockpost's command search.
+shown there and in Dockpost's command search. Without a mouse, `F6` goes on to the folders, the
+list and the message, and the keys act on the message that shows the frame.
 
 It fills Dockpost's `mail.view` slot as add-on `dockpost.mail-classic`, and talks to
 Dockpost only through the public [SDK](https://www.npmjs.com/package/@dockpost/sdk) and
