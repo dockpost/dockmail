@@ -31,6 +31,7 @@
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { findDraft, type Held, isLater, suggestions, takeBack } from "./later";
+  import InvitationCard from "./InvitationCard.svelte";
   import Part from "./Part.svelte";
   import { printMessage } from "./print";
   import Menu, { type MenuItem } from "./Menu.svelte";
@@ -1577,7 +1578,10 @@
       {#if newer.length}{@render who(reading)}{/if}
       {@const ref = refOf(reading)}
       {#if ref}
-        {#key reading.id}<Attachments {dockpost} {ref} expected={reading.hasAttachment} />{/key}
+        {#key reading.id}
+          <InvitationCard {dockpost} {ref} onanswer={notice} />
+          <Attachments {dockpost} {ref} expected={reading.hasAttachment} />
+        {/key}
       {/if}
       {#if message?.remoteBlocked}
         <p class="banner">

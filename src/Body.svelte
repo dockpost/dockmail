@@ -5,6 +5,7 @@
 
   import Attachments from "./Attachments.svelte";
   import { errorMessage, t } from "./i18n.svelte";
+  import InvitationCard from "./InvitationCard.svelte";
   import Placeholder from "./Placeholder.svelte";
   import { theme } from "./theme.svelte";
 
@@ -40,6 +41,7 @@
   });
 </script>
 
+<InvitationCard {dockpost} {ref} />
 <Attachments {dockpost} {ref} expected={attached} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if rendered?.remoteBlocked}
