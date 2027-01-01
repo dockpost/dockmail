@@ -257,12 +257,34 @@
     };
   }
 
-  async function save() {
+  let saving: Promise<unknown> = Promise.resolve();
+
+  /** One save after the other: two at once would each make a draft of their own. */
+  function save(): Promise<void> {
     clearTimeout(timer);
     touched = true;
-    const saved = await dockpost.mail.saveDraft({ account: from, draft, message: current().message });
-    draft = saved.id;
-    status = t("compose.saved");
+    const [account, { message }] = [from, current()];
+    const next = saving.then(async () => {
+      const saved = await dockpost.mail.saveDraft({ account, draft, message });
+      draft = saved.id;
+      status = t("compose.saved");
+    });
+    saving = next.catch(() => {});
+    return next;
+  }
+
+  let ending: Promise<boolean> | undefined;
+
+  /** The form ends once: whoever closes it while it is being sent, moved or discarded waits for that. False if it failed, which leaves it open. */
+  function end(how: () => Promise<void>): Promise<boolean> {
+    return (ending ??= how().then(
+      () => true,
+      (e) => {
+        ending = undefined;
+        error = errorMessage(e);
+        return false;
+      },
+    ));
   }
 
   function changed() {
@@ -352,47 +374,37 @@
       error = t("compose.noRecipient");
       return;
     }
+    // Closed or discarded just before.
+    if (ending) return;
     busy = leaving = true;
-    try {
+    const sent = await end(async () => {
       await save();
       const sendAt = (at ?? new Date(Date.now() + UNDO_MS)).toISOString();
       const { id } = await dockpost.mail.send({ account: from, draft: draft!, sendAt });
       onclose({ held: { account: from, id: id!, sendAt: at && sendAt } });
-    } catch (e) {
-      leaving = false;
-      status = "";
-      error = errorMessage(e);
-    } finally {
-      busy = false;
-    }
+    });
+    busy = false;
+    if (!sent) [leaving, status] = [false, ""];
   }
 
   // ponytail: an answer closed before the original came is kept without the quote.
   /** Saves the message as a draft, unless the server has it as it is, and closes the form; false if saving failed, which leaves it open. */
-  export async function close(): Promise<boolean> {
-    await taking;
-    try {
+  export const close = (): Promise<boolean> =>
+    end(async () => {
+      await taking;
       if (resumed && draft && !touched) {
         await dockpost.mail.discardDraft({ account: from, draft, keepOnServer: true });
-        onclose({ unchanged: true });
-        return true;
+        return onclose({ unchanged: true });
       }
-      if (fresh && !written) {
-        await abandon();
-        return true;
-      }
+      if (fresh && !written) return abandon();
       await save();
       onclose({ unplanned: Boolean(planned) });
-      return true;
-    } catch (e) {
-      error = errorMessage(e);
-      return false;
-    }
-  }
+    });
 
   /** Closes a form the user added nothing to. */
   async function abandon() {
     clearTimeout(timer);
+    await saving;
     if (draft) await dockpost.mail.discardDraft({ account: from, draft });
     onclose({ unchanged: true });
   }
@@ -402,36 +414,32 @@
     busy = true;
     await arriving;
     if (!editor) return;
-    try {
+    await end(async () => {
       await save();
-      await move.to({ kind: "compose", account: from, draft, message: current().message, sendAt: planned });
-    } catch (e) {
-      error = errorMessage(e);
-    } finally {
-      busy = false;
-    }
+      await move!.to({ kind: "compose", account: from, draft, message: current().message, sendAt: planned });
+    });
+    busy = false;
   }
 
-  async function discard() {
-    await taking;
-    clearTimeout(timer);
-    try {
-      if (fresh && !written) return await abandon();
+  const discard = () =>
+    end(async () => {
+      await taking;
+      clearTimeout(timer);
+      if (fresh && !written) return abandon();
+      await saving;
       // With what was typed last, which an undo brings back.
       if (!draft || !status) await save();
       onclose({ discarded: { account: from, draft: draft! } });
-    } catch (e) {
-      error = errorMessage(e);
-    }
-  }
+    });
 
   /**
    * Saves the message as a draft of `next`, files included, and removes it from the account
    * it was in. An account that cannot take the files leaves the sender as it was.
    */
   async function changeSender(next: string) {
-    const before = { account: from, draft };
     busy = true;
+    await saving;
+    const before = { account: from, draft };
     error = null;
     from = next;
     draft = undefined;
