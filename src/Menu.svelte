@@ -93,6 +93,8 @@
     position: fixed;
     z-index: 11;
     box-sizing: border-box;
+    /* As wide as its entries wherever it is: squeezed at the edge they wrap, and then jump. */
+    width: max-content;
     min-width: 180px;
     max-width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
