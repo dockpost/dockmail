@@ -131,6 +131,7 @@
   "attachments.saved": "Сохранено в «Загрузки» как {name}",
   "attachments.unnamed": "Вложение",
   "compose.attach": "Прикрепить файлы",
+  "compose.plain": "Обычный текст",
   "compose.detach": "Убрать {name}",
   "compose.filesLocal": "Файлы остаются на этом устройстве, пока вы не отправите сообщение.",
   "compose.sending": "Отправка…",

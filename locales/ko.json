@@ -131,6 +131,7 @@
   "attachments.saved": "다운로드 폴더에 {name} 이름으로 저장했습니다",
   "attachments.unnamed": "첨부 파일",
   "compose.attach": "파일 첨부",
+  "compose.plain": "일반 텍스트",
   "compose.detach": "{name} 제거",
   "compose.filesLocal": "메시지를 보낼 때까지 파일은 이 기기에 남아 있습니다.",
   "compose.sending": "보내는 중…",

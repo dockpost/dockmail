@@ -26,6 +26,8 @@ export const GLYPHS = {
   compose: "M12 4H5v15h15v-7 M18 3l3 3-9 9H9v-3z",
   menu: "M4 7h16 M4 12h16 M4 17h16",
   back: "M15 5l-7 7 7 7",
+  unread: "M3 6h18v12H3z M3 7l9 6 9-6",
+  read: "M3 10l9-6 9 6v10H3z M3 10l9 6 9-6",
   check: "M5 12.5l4.5 4.5L19 7",
   calendar: "M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4",
   paperclip: "M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L14 4.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3l8-8",

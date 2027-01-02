@@ -44,13 +44,13 @@ export function entriesOf(rows: readonly Row[], expanded: readonly string[]): En
 }
 
 /** Who wrote in a conversation, in the order they joined it, several by first name; `me` stands for the user. */
-export function writers(all: readonly Mail[], address: string, me: string): string {
+export function writers(all: readonly Mail[], mine: readonly string[], me: string): string {
   const people = new Map<string, string>();
   for (const { from } of [...all].reverse()) {
     const person = from[0];
     if (!person) continue;
     const key = person.email.toLowerCase();
-    if (!people.has(key)) people.set(key, key === address.toLowerCase() ? me : person.name || person.email);
+    if (!people.has(key)) people.set(key, mine.some((own) => own.toLowerCase() === key) ? me : person.name || person.email);
   }
   const names = [...people.values()];
   // "Example, Alex" has its first name elsewhere: it stays whole.

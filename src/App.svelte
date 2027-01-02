@@ -21,7 +21,7 @@
 
   import Addressees from "./Addressees.svelte";
   import { formatRecipients, hue, initials } from "./addresses";
-  import { answerTo, prefixed, quote } from "./answer";
+  import { answerFrom, answerTo, prefixed, quote } from "./answer";
   import Attachments from "./Attachments.svelte";
   import Compose, { type Forwarded, type Late } from "./Compose.svelte";
   import { afterMove, type Entry, entriesOf, keyOf, rowsOf, writers } from "./conversations";
@@ -867,6 +867,18 @@
     }
   }
 
+  /** What a row offers while it is pointed at. */
+  function quick(emails: Mail[]) {
+    const seen = emails.every((e) => e.flags.seen);
+    const remove = { icon: "trash", label: t("message.delete"), run: () => trash(emails) } as const;
+    if (role() === "drafts") return [remove];
+    return [
+      { icon: seen ? "unread" : "read", label: t(seen ? "message.markUnread" : "message.markRead"), run: () => toggle("seen", emails) } as const,
+      ...(role() === "archive" ? [] : [{ icon: "archive", label: t("message.archive"), run: () => archive(emails) } as const]),
+      remove,
+    ];
+  }
+
   const movedTo = (target: Mailbox) => t("toast.moved", { name: target.name });
 
   function archive(emails = targets()) {
@@ -1081,9 +1093,11 @@
 
   /** The address an account writes from, which is its name. */
   const addressOf = (account: string) => accounts.find((a) => a.id === account)?.name ?? "";
+  /** All addresses of an account: the user is behind each of them. */
+  const mine = (account: string) => [...new Set([addressOf(account), ...(accounts.find((a) => a.id === account)?.addresses ?? [])])];
   /** The open message, if it may offer to unsubscribe. Answering junk would only invite more. */
   const leavable = $derived(reading && !["sent", "drafts", "junk"].includes(role() ?? "") ? refOf(reading) : null);
-  const everyone = $derived.by(() => (reading ? answerTo(reading, recipients, addressOf(reading.account), true) : null));
+  const everyone = $derived.by(() => (reading ? answerTo(reading, recipients, mine(reading.account), true) : null));
   const several = $derived(everyone !== null && everyone.to.length + everyone.cc.length > 1);
 
   /** Opens an answer to a message, or the message to forward, with the original below. */
@@ -1129,18 +1143,20 @@
         t("forward.to", { to: formatRecipients(known?.to ?? email.to) }),
         ...(known?.cc.length ? [t("forward.cc", { cc: formatRecipients(known.cc) })] : []),
       ];
-      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, { forwarding: { ...ref, attached: email.hasAttachment } }, ref.account);
+      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content), from: answerFrom(email, known, mine(ref.account)) }, { forwarding: { ...ref, attached: email.hasAttachment } }, ref.account);
       return;
     }
     const intro = [t("reply.intro", { when: date, sender: sender(email) })];
     const subject = prefixed(email.subject, "Re:", /^(re|aw):/i);
-    const address = addressOf(ref.account);
+    const own = mine(ref.account);
+    const asked = known ? undefined : dockpost.mail.recipients(ref).catch(() => null);
     const late: Late = {
       quote: original.then((content) => quote(intro, content)),
       // The sender may want answers elsewhere, which only the server knows.
-      to: known ? undefined : dockpost.mail.recipients(ref).then((known) => answerTo(email, known, address, false).to).catch(() => null),
+      to: asked?.then((known) => known && answerTo(email, known, own, false).to),
+      from: asked?.then((known) => answerFrom(email, known, own)),
     };
-    compose({ ...answerTo(email, known, address, kind === "all"), subject, text: "", replyToEmail: ref.email }, { late }, ref.account);
+    compose({ ...answerTo(email, known, own, kind === "all"), from: answerFrom(email, known, own), subject, text: "", replyToEmail: ref.email }, { late }, ref.account);
   }
 
   function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: { account: string; draft: string }; unplanned?: boolean; unchanged?: boolean }) {
@@ -1534,7 +1550,7 @@
                 <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
                 <span class="text">
                   <span class="row">
-                    <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, addressOf(email.account), t("list.me")) : sender(email)}</span>
+                    <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, mine(email.account), t("list.me")) : sender(email)}</span>
                     <span class="meta">
                       {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
                       {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
@@ -1547,6 +1563,14 @@
                   {#if isAll(open)}<span class="place" title={addressOf(email.account)}>{addressOf(email.account)}</span>{/if}
                 </span>
               </button>
+              {#if !chosen.length}
+                <!-- For the pointer alone: with the keyboard, E, Delete and U do the same. -->
+                <div class="quick">
+                  {#each quick(here) as { icon, label, run } (icon)}
+                    <button tabindex="-1" aria-label={label} title={label} onclick={run}><Icon name={icon} size={15} /></button>
+                  {/each}
+                </div>
+              {/if}
               {#if many}
                 <button class="fold" tabindex="-1" class:expanded={isExpanded} aria-expanded={isExpanded} aria-label={t(isExpanded ? "list.fold" : "list.unfold")} title={t(isExpanded ? "list.fold" : "list.unfold")} onclick={() => fold(key, !isExpanded)}>
                   <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" /></svg>
@@ -1748,6 +1772,34 @@
   .entry {
     position: relative;
   }
+  .list .quick {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+    display: none;
+    gap: 2px;
+    padding-left: 6px;
+    border-radius: 8px;
+    background: var(--hover);
+  }
+  /* Only where something can point without pressing: a finger would hit them by accident. */
+  @media (hover: hover) {
+    .entry:hover .quick {
+      display: flex;
+    }
+  }
+  .list .quick button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    justify-content: center;
+    align-items: center;
+  }
+  .list .quick button:hover {
+    background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+  }
   .end {
     height: 1px;
   }
@@ -1820,7 +1872,7 @@
   .count {
     padding: 0 6px;
     border-radius: 9px;
-    background: var(--line);
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
     font-size: 11px;
     font-weight: 600;
   }
@@ -2068,7 +2120,7 @@
     overflow-wrap: anywhere;
   }
   .outbox.failed strong {
-    color: #c2362f;
+    color: var(--danger, #c2362f);
   }
   .outbox .actions {
     display: flex;
@@ -2118,7 +2170,7 @@
     text-align: center;
   }
   .error {
-    color: #c2362f;
+    color: var(--danger, #c2362f);
     margin: 8px 14px;
   }
   .dismiss {

@@ -52,7 +52,7 @@
     color: var(--muted);
   }
   dialog :global(.error) {
-    color: #c2362f;
+    color: var(--danger, #c2362f);
   }
   dialog :global(.answers) {
     display: flex;

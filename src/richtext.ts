@@ -29,6 +29,24 @@ const tidy = (lines: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+/** What an editor for plain text holds, every space and empty line as it was typed. */
+export function toLines(html: string): string {
+  const lines: string[] = [];
+  let line: string | null = null;
+  const end = () => {
+    if (line !== null) lines.push(line);
+    line = null;
+  };
+  for (const part of html.match(/<[^>]*>|[^<]+/g) ?? []) {
+    // A line break closes the line it is in; the edge of a block only one that was begun.
+    if (/^<br\b/i.test(part)) line ??= "";
+    else if (!part.startsWith("<")) line = (line ?? "") + part;
+    if (/^<(br|\/?(div|p))\b/i.test(part)) end();
+  }
+  end();
+  return decode(lines.join("\n")).trimEnd();
+}
+
 /** Plain text as editor content: escaped, one line per line. */
 export function fromText(text: string): string {
   return escape(text).replace(/\n/g, "<br>");

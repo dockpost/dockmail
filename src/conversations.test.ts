@@ -33,8 +33,8 @@ describe("conversations", () => {
   });
 
   it("name who wrote, in the order they joined", () => {
-    expect(writers(mail.slice(0, 3), "Jane@example.com", "me")).toBe("Alex, me, Sam");
-    expect(writers([mail[2]!], "jane@example.com", "me")).toBe("Alex Example");
+    expect(writers(mail.slice(0, 3), ["Jane@example.com"], "me")).toBe("Alex, me, Sam");
+    expect(writers([mail[2]!], ["jane@example.com"], "me")).toBe("Alex Example");
   });
 
   it("stay while a message is left in the open folder", () => {

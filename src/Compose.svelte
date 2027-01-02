@@ -8,6 +8,7 @@
   export interface Late {
     quote: Promise<string>;
     to?: Promise<Recipient[] | null>;
+    from?: Promise<string | undefined>;
   }
 </script>
 
@@ -18,7 +19,7 @@
 
   import AddressInput from "./AddressInput.svelte";
   import { formatRecipients, parseRecipients } from "./addresses";
-  import { fromText, toText } from "./richtext";
+  import { fromText, toLines, toText } from "./richtext";
   import { type ComposeWindow, fileSize, time, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
@@ -64,6 +65,51 @@
   // svelte-ignore state_referenced_locally
   let from = $state(account);
   let accounts: Account[] = $state([]);
+  /** The address it is from, if that is another than the account's own. */
+  // svelte-ignore state_referenced_locally
+  let address = $state(message.from ?? undefined);
+  const own = $derived(accounts.find((a) => a.id === from)?.name);
+  /** Every address of every account; one the account has lost stays until the user chooses another. */
+  const senders = $derived(
+    accounts.flatMap(({ id, name, addresses }) => {
+      const all = addresses.length ? addresses : [name];
+      const lost = id === from && address && !all.includes(address) ? [address] : [];
+      return [...all, ...lost].map((email) => ({ id, email }));
+    }),
+  );
+  const sender = $derived(senders.findIndex((s) => s.id === from && s.email === (address ?? own)));
+
+  function chooseSender(index: number) {
+    const { id, email } = senders[index]!;
+    const was = address;
+    address = email === accounts.find((a) => a.id === id)?.name ? undefined : email;
+    if (id === from) changed();
+    else void changeSender(id, was);
+  }
+
+  /** The message goes out without formatting. */
+  // svelte-ignore state_referenced_locally
+  let plain = $state(Boolean(draft && !message.html && message.text));
+
+  const FORMATTED = "a, b, strong, i, em, u, s, ul, ol, blockquote, img, table, h1, h2, h3, h4, h5, h6, pre, code, font, span";
+
+  /** Leaves only text in the editor: what is formatted is written as text. */
+  function flatten() {
+    for (const node of [...(editor?.children ?? [])]) {
+      if (!node.matches(FORMATTED) && !node.querySelector(FORMATTED)) continue;
+      const text = document.createElement("div");
+      text.innerHTML = fromText(toText(node.outerHTML));
+      node.replaceWith(text);
+    }
+  }
+
+  function setPlain(on: boolean) {
+    plain = on;
+    if (on) flatten();
+    dockpost.storage.set("plainText", on).catch((e) => (error = errorMessage(e)));
+    changed();
+  }
+
   onMount(() => {
     const fresh = !draft && !unsigned;
     dockpost.mail
@@ -73,6 +119,14 @@
         if (fresh) sign();
       })
       .catch((e) => (error = errorMessage(e)));
+    // A message begun here is written as the last one was.
+    if (!draft) {
+      void dockpost.storage.get<boolean>("plainText").then((on) => {
+        if (!on) return;
+        plain = true;
+        flatten();
+      });
+    }
     if (draft) {
       dockpost.mail
         .drafts(from)
@@ -118,7 +172,7 @@
   let arriving: Promise<unknown> | undefined;
 
   /** Puts in what arrives after the form opened; what the user wrote or chose meanwhile stays. */
-  function takeLate({ quote, to: addressees }: Late) {
+  function takeLate({ quote, to: addressees, from: answering }: Late) {
     const slow = setTimeout(() => (quoting = true), 150);
     const offered = to;
     const quoted = quote.then((html) => {
@@ -127,12 +181,17 @@
       if (!html || !editor) return;
       // At the end, which leaves the cursor and the text above alone.
       editor.insertAdjacentHTML("beforeend", html);
+      if (plain) flatten();
       if (draft) changed();
     });
     const addressed = addressees?.then((list) => {
       if (list && to === offered) to = formatRecipients(list);
     });
-    return Promise.all([quoted, addressed]);
+    const offeredFrom = address;
+    const answered = answering?.then((email) => {
+      if (address === offeredFrom && from === account) address = email === own ? undefined : email;
+    });
+    return Promise.all([quoted, addressed, answered]);
   }
 
   /** Settles once a forwarded email's attachments are in the draft. */
@@ -207,7 +266,8 @@
       // Nothing was chosen yet: above the signature and the quote.
       getSelection()?.collapse(editor, 0);
     }
-    document.execCommand("insertHTML", false, template.html);
+    if (plain) document.execCommand("insertText", false, toText(template.html));
+    else document.execCommand("insertHTML", false, template.html);
     if (!subject.trim()) subject = template.subject;
     changed();
   }
@@ -292,9 +352,10 @@
         cc: ccList.recipients,
         bcc: bccList.recipients,
         subject,
-        text: editor ? toText(editor.innerHTML) : message.text,
-        html: editor?.textContent?.trim() ? editor.innerHTML : null,
+        text: editor ? (plain ? toLines(editor.innerHTML) : toText(editor.innerHTML)) : message.text,
+        html: editor?.textContent?.trim() && !plain ? editor.innerHTML : null,
         replyToEmail: message.replyToEmail ?? null,
+        from: address ?? null,
       },
       invalid: [...toList.invalid, ...ccList.invalid, ...bccList.invalid],
     };
@@ -479,10 +540,10 @@
    * Saves the message as a draft of `next`, files included, and removes it from the account
    * it was in. An account that cannot take the files leaves the sender as it was.
    */
-  async function changeSender(next: string) {
+  async function changeSender(next: string, was: string | undefined) {
     busy = true;
     await saving;
-    const before = { account: from, draft };
+    const before = { account: from, draft, address: was };
     error = null;
     from = next;
     draft = undefined;
@@ -497,6 +558,7 @@
           const refused = draft!;
           from = before.account;
           draft = before.draft;
+          address = before.address;
           if (signed) sign();
           error = errorMessage(e);
           await dockpost.mail.discardDraft({ account: next, draft: refused });
@@ -531,8 +593,8 @@
 <form class="compose" hidden={leaving} aria-label={t("compose")} onsubmit={(e) => (e.preventDefault(), send())} {onkeydown} ondragover={dragover} ondrop={drop}>
   <label>
     <span>{t("compose.from")}</span>
-    <select value={from} disabled={busy} onchange={(e) => changeSender(e.currentTarget.value)}>
-      {#each accounts as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
+    <select value={sender} disabled={busy} onchange={(e) => chooseSender(Number(e.currentTarget.value))}>
+      {#each senders as { id, email }, i (`${id}\n${email}`)}<option value={i}>{email}</option>{/each}
     </select>
   </label>
   <label for="compose-to">
@@ -550,17 +612,20 @@
   {/each}
   <label><span>{t("compose.subject")}</span><input bind:value={subject} oninput={changed} /></label>
   <div class="toolbar" role="toolbar" aria-label={t("format")}>
-    {#each FORMATS as f (f.id)}
-      <button type="button" class={f.id} onmousedown={(e) => e.preventDefault()} onclick={() => format(f.command, "value" in f ? f.value : undefined)} aria-label={t(`format.${f.id}`)} title={t(`format.${f.id}`)}>{f.label}</button>
-    {/each}
-    <button type="button" onmousedown={(e) => e.preventDefault()} onclick={startLink} title={t("format.link")}>{t("format.link")}</button>
-    {#if linking}
-      <input class="url" {@attach (input: HTMLInputElement) => input.focus()} bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} />
+    {#if !plain}
+      {#each FORMATS as f (f.id)}
+        <button type="button" class={f.id} onmousedown={(e) => e.preventDefault()} onclick={() => format(f.command, "value" in f ? f.value : undefined)} aria-label={t(`format.${f.id}`)} title={t(`format.${f.id}`)}>{f.label}</button>
+      {/each}
+      <button type="button" onmousedown={(e) => e.preventDefault()} onclick={startLink} title={t("format.link")}>{t("format.link")}</button>
+      {#if linking}
+        <input class="url" {@attach (input: HTMLInputElement) => input.focus()} bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} />
+      {/if}
     {/if}
     <button type="button" onmousedown={(e) => e.preventDefault()} onclick={openTemplates} aria-haspopup="dialog">{t("templates")}</button>
+    <button type="button" aria-pressed={plain} onmousedown={(e) => e.preventDefault()} onclick={() => setPlain(!plain)}>{t("compose.plain")}</button>
     <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
-  <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
+  <div bind:this={editor} class="editor" contenteditable={plain ? "plaintext-only" : "true"} role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
   {#if quoting}<Placeholder label={t("message.loading")} lines={3} />{/if}
   {#if files.length || takingFiles}
     <ul aria-label={t("attachments")}>
@@ -678,6 +743,9 @@
   }
   .toolbar button:hover {
     background: var(--hover);
+  }
+  .toolbar button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
   .toolbar .bold {
     font-weight: 700;
@@ -802,6 +870,6 @@
   .error {
     margin: 0;
     padding: 6px 20px;
-    color: #c2362f;
+    color: var(--danger, #c2362f);
   }
 </style>

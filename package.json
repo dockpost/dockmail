@@ -1,6 +1,6 @@
 {
   "name": "dockmail",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@dockpost/components": "^1.17.0",
-    "@dockpost/sdk": "^1.17.0"
+    "@dockpost/sdk": "^1.18.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",

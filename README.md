@@ -9,10 +9,12 @@ add-on based mail client:
 - "All inboxes" above the folders once there are two accounts: one list, where every action goes to
   the message's own account
 - archiving, deleting, moving and snoozing (B) one message or several, picked at their picture,
-  with Ctrl or with Shift, all with undo
+  with Ctrl or with Shift, or straight from the row the mouse is on, all with undo
 - writing with a signature, suggested addresses and attachments, also dropped on the message;
   replying to one or all with the original quoted, forwarding, drafts, undoing a sent message
   or sending it later
+- choosing the address a message goes out from; an answer takes the one it was written to
+- plain-text messages, for those who want no formatting
 - text templates: keep what you wrote, and put it into another message
 - a message in a window of its own, its source with all headers, and saving it as a file
 - answering invitations to meetings, seeing what guests answered to your own, and a way to that day
