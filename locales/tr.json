@@ -319,5 +319,20 @@
   "guestAnswer.tentative": "{name} belki katılacak",
   "guestAnswer.declined": "{name} davetinizi reddetti",
   "guestAnswer.outdated": "Bundan sonra daha yeni bir yanıt geldi veya etkinlik değişti.",
-  "guestAnswer.doubtful": "Bu, etkinlikte görünmez: {email} davetli değil veya yanıtı başka biri gönderdi."
+  "guestAnswer.doubtful": "Bu, etkinlikte görünmez: {email} davetli değil veya yanıtı başka biri gönderdi.",
+  "folders.all": "Tüm gelen kutuları",
+  "move.oneAccount": "Bu iletiler farklı hesaplardan. Bir klasöre taşımak için tek bir hesabın iletilerini seçin.",
+  "templates": "Şablonlar",
+  "templates.none": "Henüz şablon yok. Bir metin yazın ve yeniden kullanmak için buraya kaydedin.",
+  "templates.insert": "İletiye ekle",
+  "templates.name": "Ad",
+  "templates.noName": "Şablona bir ad verin.",
+  "templates.taken": "“{name}” adlı bir şablon zaten var.",
+  "templates.rename": "Yeniden adlandır",
+  "templates.renameOne": "{name} şablonunu yeniden adlandır",
+  "templates.delete": "Sil",
+  "templates.deleteOne": "{name} şablonunu sil",
+  "templates.deleted": "“{name}” silindi.",
+  "templates.saveAs": "Bu metni şablon olarak kaydet",
+  "templates.save": "Kaydet"
 }

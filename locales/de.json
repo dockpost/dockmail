@@ -319,5 +319,20 @@
   "guestAnswer.tentative": "{name} kommt vielleicht",
   "guestAnswer.declined": "{name} hat abgesagt",
   "guestAnswer.outdated": "Danach kam eine neuere Antwort oder der Termin wurde geändert.",
-  "guestAnswer.doubtful": "Das steht nicht am Termin: {email} ist nicht eingeladen, oder jemand anderes hat die Antwort gesendet."
+  "guestAnswer.doubtful": "Das steht nicht am Termin: {email} ist nicht eingeladen, oder jemand anderes hat die Antwort gesendet.",
+  "folders.all": "Alle Posteingänge",
+  "move.oneAccount": "Diese Nachrichten sind aus verschiedenen Konten. Wähle die eines Kontos aus, um sie in einen Ordner zu verschieben.",
+  "templates": "Vorlagen",
+  "templates.none": "Noch keine Vorlagen. Schreib einen Text und speichere ihn hier, um ihn wieder zu verwenden.",
+  "templates.insert": "In die Nachricht einfügen",
+  "templates.name": "Name",
+  "templates.noName": "Gib der Vorlage einen Namen.",
+  "templates.taken": "Es gibt schon eine Vorlage „{name}“.",
+  "templates.rename": "Umbenennen",
+  "templates.renameOne": "{name} umbenennen",
+  "templates.delete": "Löschen",
+  "templates.deleteOne": "{name} löschen",
+  "templates.deleted": "„{name}“ gelöscht.",
+  "templates.saveAs": "Diesen Text als Vorlage speichern",
+  "templates.save": "Speichern"
 }

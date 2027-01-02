@@ -330,5 +330,20 @@
   "guestAnswer.tentative": "{name}, возможно, придёт",
   "guestAnswer.declined": "{name} отклоняет ваше приглашение",
   "guestAnswer.outdated": "Позже пришёл новый ответ или событие изменилось.",
-  "guestAnswer.doubtful": "В событии это не отображается: {email} нет среди гостей или ответ отправил кто-то другой."
+  "guestAnswer.doubtful": "В событии это не отображается: {email} нет среди гостей или ответ отправил кто-то другой.",
+  "folders.all": "Все входящие",
+  "move.oneAccount": "Эти письма из разных учётных записей. Чтобы переместить их в папку, выберите письма одной учётной записи.",
+  "templates": "Шаблоны",
+  "templates.none": "Шаблонов пока нет. Напишите текст и сохраните его здесь, чтобы использовать снова.",
+  "templates.insert": "Вставить в письмо",
+  "templates.name": "Название",
+  "templates.noName": "Дайте шаблону название.",
+  "templates.taken": "Шаблон «{name}» уже есть.",
+  "templates.rename": "Переименовать",
+  "templates.renameOne": "Переименовать: {name}",
+  "templates.delete": "Удалить",
+  "templates.deleteOne": "Удалить: {name}",
+  "templates.deleted": "Шаблон «{name}» удалён.",
+  "templates.saveAs": "Сохранить этот текст как шаблон",
+  "templates.save": "Сохранить"
 }

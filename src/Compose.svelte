@@ -23,6 +23,8 @@
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import Placeholder from "./Placeholder.svelte";
+  import { ownLines, type Template } from "./templates";
+  import Templates from "./Templates.svelte";
   import { fields, type Held, suggestions, UNDO_MS } from "./later";
 
   let {
@@ -166,6 +168,47 @@
   function format(command: string, value?: string) {
     editor?.focus();
     document.execCommand(command, false, value);
+    changed();
+  }
+
+  /** Set while the templates show: where in the text one goes, and what the message could be kept as. */
+  let choosing: { range: Range | null; written: Omit<Template, "name"> | null } | null = $state(null);
+
+  function openTemplates() {
+    const selection = getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+    choosing = { range: range && editor?.contains(range.commonAncestorContainer) ? range : null, written: ownText() };
+  }
+
+  /** What the user wrote, without the signature and the original of an answer; null if that is nothing. */
+  function ownText() {
+    const nodes = [...(editor?.childNodes ?? [])];
+    const lines = nodes.map((node) => ({
+      text: node instanceof HTMLElement ? node.innerText : (node.textContent ?? ""),
+      quote: node instanceof HTMLElement && (node.matches("blockquote") || node.querySelector("blockquote") !== null),
+    }));
+    const answers = Boolean(message.replyToEmail || forwarding || resumed);
+    const own = document.createElement("div");
+    own.append(...nodes.slice(0, ownLines(lines, accounts.find((a) => a.id === from)?.signature ?? "", answers)).map((node) => node.cloneNode(true)));
+    return own.textContent?.trim() ? { subject: answers ? "" : subject.trim(), html: own.innerHTML } : null;
+  }
+
+  async function useTemplate(template: Template) {
+    const range = choosing?.range;
+    choosing = null;
+    // The dialog gives the focus back first.
+    await tick();
+    if (!editor) return;
+    editor.focus();
+    if (range) {
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    } else {
+      // Nothing was chosen yet: above the signature and the quote.
+      getSelection()?.collapse(editor, 0);
+    }
+    document.execCommand("insertHTML", false, template.html);
+    if (!subject.trim()) subject = template.subject;
     changed();
   }
 
@@ -514,6 +557,7 @@
     {#if linking}
       <input class="url" {@attach (input: HTMLInputElement) => input.focus()} bind:value={linking.url} onkeydown={finishLink} onblur={() => (linking = null)} placeholder="https://" aria-label={t("format.linkAddress")} />
     {/if}
+    <button type="button" onmousedown={(e) => e.preventDefault()} onclick={openTemplates} aria-haspopup="dialog">{t("templates")}</button>
     <button type="button" class="attach" disabled={busy} onclick={() => attach("dialog")}><Icon name="paperclip" size={14} />{t("compose.attach")}</button>
   </div>
   <div bind:this={editor} class="editor" contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={t("compose.message")} oninput={changed} onpaste={paste}></div>
@@ -558,6 +602,10 @@
     <Button variant="quiet" type="button" onclick={discard}>{t("compose.discard")}</Button>
   </footer>
 </form>
+
+{#if choosing}
+  <Templates {dockpost} written={choosing.written} onclose={() => (choosing = null)} onpick={useTemplate} />
+{/if}
 
 <style>
   .compose {

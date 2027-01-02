@@ -319,5 +319,20 @@
   "guestAnswer.tentative": "{name} शायद आएँ",
   "guestAnswer.declined": "{name} ने आपका निमंत्रण अस्वीकार किया",
   "guestAnswer.outdated": "इसके बाद नया उत्तर आया या इवेंट बदला गया।",
-  "guestAnswer.doubtful": "यह इवेंट में नहीं दिखता: {email} आमंत्रित नहीं है, या उत्तर किसी और ने भेजा है।"
+  "guestAnswer.doubtful": "यह इवेंट में नहीं दिखता: {email} आमंत्रित नहीं है, या उत्तर किसी और ने भेजा है।",
+  "folders.all": "सभी इनबॉक्स",
+  "move.oneAccount": "ये संदेश अलग-अलग खातों के हैं। फ़ोल्डर में ले जाने के लिए किसी एक खाते के संदेश चुनें।",
+  "templates": "टेम्पलेट",
+  "templates.none": "अभी कोई टेम्पलेट नहीं है। कोई टेक्स्ट लिखें और उसे फिर से इस्तेमाल करने के लिए यहाँ सहेजें।",
+  "templates.insert": "संदेश में डालें",
+  "templates.name": "नाम",
+  "templates.noName": "टेम्पलेट को एक नाम दें।",
+  "templates.taken": "“{name}” नाम का टेम्पलेट पहले से है।",
+  "templates.rename": "नाम बदलें",
+  "templates.renameOne": "{name} का नाम बदलें",
+  "templates.delete": "हटाएँ",
+  "templates.deleteOne": "{name} हटाएँ",
+  "templates.deleted": "“{name}” हटाया गया।",
+  "templates.saveAs": "इस टेक्स्ट को टेम्पलेट के रूप में सहेजें",
+  "templates.save": "सहेजें"
 }

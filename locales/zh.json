@@ -318,5 +318,20 @@
   "guestAnswer.tentative": "{name}可能参加",
   "guestAnswer.declined": "{name}拒绝了您的邀请",
   "guestAnswer.outdated": "此后收到了更新的答复，或日程已更改。",
-  "guestAnswer.doubtful": "未显示在日程中：{email}不在受邀之列，或答复由他人发送。"
+  "guestAnswer.doubtful": "未显示在日程中：{email}不在受邀之列，或答复由他人发送。",
+  "folders.all": "所有收件箱",
+  "move.oneAccount": "这些邮件来自不同的帐户。请只选择一个帐户的邮件，再移动到文件夹。",
+  "templates": "模板",
+  "templates.none": "还没有模板。写好一段文字并保存在这里，即可再次使用。",
+  "templates.insert": "插入邮件",
+  "templates.name": "名称",
+  "templates.noName": "请为模板命名。",
+  "templates.taken": "已有名为“{name}”的模板。",
+  "templates.rename": "重命名",
+  "templates.renameOne": "重命名 {name}",
+  "templates.delete": "删除",
+  "templates.deleteOne": "删除 {name}",
+  "templates.deleted": "已删除“{name}”。",
+  "templates.saveAs": "将此文字保存为模板",
+  "templates.save": "保存"
 }

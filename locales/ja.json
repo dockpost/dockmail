@@ -318,5 +318,20 @@
   "guestAnswer.tentative": "{name}が仮承諾しました",
   "guestAnswer.declined": "{name}が招待を辞退しました",
   "guestAnswer.outdated": "この後に新しい返答があったか、予定が変更されました。",
-  "guestAnswer.doubtful": "予定には反映されていません。{email}は招待されていないか、別の人が返答を送信しました。"
+  "guestAnswer.doubtful": "予定には反映されていません。{email}は招待されていないか、別の人が返答を送信しました。",
+  "folders.all": "すべての受信トレイ",
+  "move.oneAccount": "これらのメッセージは別々のアカウントのものです。フォルダーに移動するには、1 つのアカウントのメッセージだけを選択してください。",
+  "templates": "テンプレート",
+  "templates.none": "テンプレートはまだありません。文章を書いてここに保存すると、また使えます。",
+  "templates.insert": "メッセージに挿入",
+  "templates.name": "名前",
+  "templates.noName": "テンプレートに名前を付けてください。",
+  "templates.taken": "「{name}」というテンプレートはすでにあります。",
+  "templates.rename": "名前を変更",
+  "templates.renameOne": "{name} の名前を変更",
+  "templates.delete": "削除",
+  "templates.deleteOne": "{name} を削除",
+  "templates.deleted": "「{name}」を削除しました。",
+  "templates.saveAs": "この文章をテンプレートとして保存",
+  "templates.save": "保存"
 }

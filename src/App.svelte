@@ -30,6 +30,7 @@
   import { type Asked, type ComposeWindow, inList, isAsked, isComposeWindow, type MessageWindow, names, sender, senderAddress, time, when } from "./format";
   import { errorMessage, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import { ALL, byAccount, idOf, join, type Mail, owned, type Place, plain } from "./joined";
   import { findDraft, type Held, isLater, suggestions, takeBack } from "./later";
   import InvitationCard from "./InvitationCard.svelte";
   import Part from "./Part.svelte";
@@ -54,18 +55,18 @@
   const folders = $derived(
     Object.fromEntries(Object.entries(loaded).map(([id, list]) => [id, withNames(list, Object.fromEntries(STANDARD.map((role) => [role, t(`folders.${role}`)])))])),
   );
-  let open: { account: string; mailbox: string } | null = $state(null);
-  let emails: Email[] = $state([]);
+  let open: Place | null = $state(null);
+  let emails: Mail[] = $state([]);
   /** How many rows of the open folder the list asks for; its end asks for more. */
   let shown = PAGE;
   /** The open folder's messages are on their way and none are known yet. */
   let loading = $state(false);
   /** What each folder showed when the user left it, until Mail closes. */
-  const left = new Map<string, { emails: Email[]; hasMore: boolean; drafts: Draft[]; outbox: QueuedMessage[] }>();
+  const left = new Map<string, { emails: Mail[]; hasMore: boolean; drafts: Draft[]; outbox: Queued[] }>();
   let listElement: HTMLElement | undefined = $state();
   /** The folder has more rows than the list holds. */
   let hasMore = $state(false);
-  let reading: Email | null = $state(null);
+  let reading: Mail | null = $state(null);
   let message: RenderedMessage | null = $state(null);
   /** The user asked for the open message's remote images this once. */
   let loadRemote = false;
@@ -79,7 +80,9 @@
   let drafts: Draft[] = $state([]);
   /** Drafts the user discarded, which go once that can no longer be undone. */
   let discarding: string[] = $state([]);
-  let outbox: QueuedMessage[] = $state([]);
+  /** A message on its way, and the account it goes out from. */
+  type Queued = QueuedMessage & { account: string };
+  let outbox: Queued[] = $state([]);
   let offered: Action[] = $state([]);
   /** The message being written; `resumes` is the server's draft it was until just now. */
   let composing: { account: string; draft?: string; message: OutgoingMessage; forwarding?: Forwarded; late?: Late; sendAt?: string; unsigned?: boolean; resumes?: string } | null =
@@ -102,19 +105,19 @@
   interface Aim {
     key?: string;
     /** The message it is about; null for picked ones. */
-    email: Email | null;
-    emails: Email[];
+    email: Mail | null;
+    emails: Mail[];
   }
   /** The message whose source shows. */
   let sourceOf: EmailRef | null = $state(null);
   /** The messages the user is choosing a time for. */
-  let snoozing: Email[] | null = $state(null);
+  let snoozing: Mail[] | null = $state(null);
   /** The messages whose removal for good the user is asked about. */
-  let removing: Email[] | null = $state(null);
+  let removing: Mail[] | null = $state(null);
   /** The account whose rules for incoming mail are open; with `from`, a new one for that sender. */
   let ruling: { account: Account; from?: string } | null = $state(null);
   /** The messages being dragged onto a folder. */
-  let dragged: Email[] | null = $state(null);
+  let dragged: Mail[] | null = $state(null);
   /** The messages picked in the list, by id; actions then apply to them, not to the open one. */
   let picked: string[] = $state([]);
   /** The list entries between which a pick with Shift goes, by key. */
@@ -183,6 +186,21 @@
     }
   }
 
+  const inboxes = $derived(
+    accounts.flatMap((a): Place[] => {
+      const inbox = folders[a.id]?.find((f) => f.role === "inbox");
+      return inbox ? [{ account: a.id, mailbox: inbox.id }] : [];
+    }),
+  );
+  const isAll = (folder: Place | null) => folder?.account === ALL.account;
+  /** The folders whose messages a folder shows: itself, or every inbox. */
+  const sources = (folder: Place) => (isAll(folder) ? inboxes : [folder]);
+  /** The open folder in the account of a message. */
+  const homeOf = (account: string) => (open ? sources(open).find((f) => f.account === account)?.mailbox : undefined);
+  const isHere = (email: Mail) => email.mailboxes.includes(homeOf(email.account) ?? "");
+  /** Mail was last left with all inboxes open, and starts there. */
+  let startsWithAll = false;
+
   /** An account that is gone is no error: `loadFolders` leaves its folder. */
   function unlessRemoved(e: unknown) {
     if (!(e instanceof DockpostError && e.code === "unknown-account")) throw e;
@@ -195,23 +213,35 @@
     }
     const known = (id: string) => accounts.some((a) => a.id === id);
     for (const id of Object.keys(loaded)) if (!known(id)) delete loaded[id];
-    if (!open || !known(open.account)) leave();
+    if (!open || (isAll(open) ? inboxes.length < 2 : !known(open.account))) leave();
   }
 
   /** The first `wanted` rows of a folder, and whether it has more. */
   // ponytail: fetches all rows again for each page more; pages of their own once lists of many thousands feel slow.
-  async function fetchList(folder: { account: string; mailbox: string }, wanted: number) {
+  async function fetchFolder(folder: Place, wanted: number) {
     const conversations = grouping && roleOf(folder) !== "drafts";
-    const found = new Map<string, Email>();
+    const found = new Map<string, Mail>();
     let more = true;
     for (let offset = 0; more && offset < wanted; offset += MAX_PAGE) {
       const limit = Math.min(MAX_PAGE, wanted - offset);
       const page = await dockpost.mail.emails({ ...folder, offset, limit, conversations });
       // Mail that arrives in between moves rows to the next page: each still counts once.
-      for (const email of page) found.set(email.id, email);
+      for (const email of page) found.set(email.id, owned(folder.account, email));
       more = (conversations ? new Set(page.map((e) => e.thread)).size : page.length) === limit;
     }
     return { emails: [...found.values()], more };
+  }
+
+  async function fetchList(folder: Place, wanted: number) {
+    if (!isAll(folder)) return fetchFolder(folder, wanted);
+    const lists = await Promise.all(inboxes.map((inbox) => fetchFolder(inbox, wanted).catch((e) => (unlessRemoved(e), { emails: [], more: false }))));
+    const all = join(lists.map((l) => l.emails), wanted, (e) => (grouping ? e.thread : e.id), (e) => inboxes.some((i) => i.account === e.account && e.mailboxes.includes(i.mailbox)));
+    return { emails: all.emails, more: all.more || lists.some((l) => l.more) };
+  }
+
+  async function fetchOutbox(folder: Place): Promise<Queued[]> {
+    const queues = await Promise.all(sources(folder).map(async ({ account }) => (await dockpost.mail.outbox(account)).map((q) => ({ ...q, account }))));
+    return queues.flat();
   }
 
   /** Counts what the user changes, when it shows and when the device knows it. */
@@ -228,15 +258,15 @@
   }
 
   /** Fills the list anew, or leaves it if another folder opened meanwhile. */
-  async function loadList(folder: { account: string; mailbox: string }) {
+  async function loadList(folder: Place) {
     // ponytail: a filter reads the whole folder from the device; one in the core once that feels slow.
     const rowsWanted = () => (filter ? Infinity : shown);
     const wanted = rowsWanted();
     const before = changes;
     const [list, saved, waiting] = await Promise.all([
       fetchList(folder, wanted),
-      dockpost.mail.drafts(folder.account),
-      dockpost.mail.outbox(folder.account),
+      isAll(folder) ? [] : dockpost.mail.drafts(folder.account),
+      fetchOutbox(folder),
     ]);
     if (open?.account !== folder.account || open.mailbox !== folder.mailbox || rowsWanted() !== wanted) return;
     if (changes !== before) return loadList(folder);
@@ -261,17 +291,16 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  /** No folder is open, as at the start, or its account was removed: the first inbox opens, if there is one. */
+  /** No folder is open, as at the start, or its account was removed: an inbox opens, if there is one. */
   function leave() {
-    const inboxes = accounts.map((a) => ({ account: a.id, mailbox: folders[a.id]?.find((f) => f.role === "inbox")?.id }));
-    const next = inboxes.find((i) => i.mailbox);
-    if (next) return void openFolder(next.account, next.mailbox!);
+    const next = startsWithAll && inboxes.length > 1 ? ALL : inboxes[0];
+    if (next) return void openFolder(next.account, next.mailbox);
     open = reading = message = null;
     [emails, drafts, outbox, picked] = [[], [], [], []];
     hasMore = loading = false;
   }
 
-  const keyOfFolder = (folder: { account: string; mailbox: string } | null) => JSON.stringify([folder?.account, folder?.mailbox]);
+  const keyOfFolder = (folder: Place | null) => JSON.stringify([folder?.account, folder?.mailbox]);
 
   /** Shows a folder at once, with the messages it had when last left, and then loads it anew. */
   async function openFolder(account: string, mailbox: string) {
@@ -284,6 +313,7 @@
     [emails, hasMore, loading] = [kept?.emails ?? [], kept?.hasMore ?? false, !kept];
     shown = PAGE;
     open = { account, mailbox };
+    if (startsWithAll !== isAll(open)) dockpost.storage.set("allInboxes", (startsWithAll = isAll(open))).catch((e) => (error = errorMessage(e)));
     foldersOpen = false;
     reading = null;
     picked = [];
@@ -295,10 +325,10 @@
     await load();
   }
 
-  const refOf = (email: Email): EmailRef | null => (open ? { account: open.account, email: email.id } : null);
+  const refOf = (email: Mail): EmailRef => ({ account: email.account, email: idOf(email) });
 
   /** Opens a message; `all` chooses its conversation with it. `byItself` leaves it unread. */
-  async function read(email: Email | null, all = false, byItself = false) {
+  async function read(email: Mail | null, all = false, byItself = false) {
     if (email && isDraft(email)) return resume(email);
     // Another message closes the one being written; it is kept as a draft first.
     if (email && composing && !(await composer?.close())) return;
@@ -321,7 +351,7 @@
   const onblur = () => document.activeElement?.closest("article iframe") && notice();
 
   /** Shows one more message of the open conversation, or makes it a line again. */
-  async function unfold(email: Email) {
+  async function unfold(email: Mail) {
     if (isDraft(email)) return void read(email);
     if (unfolded.includes(email.id)) {
       unfolded = unfolded.filter((id) => id !== email.id);
@@ -334,13 +364,13 @@
   }
 
   /** A draft on the server, which another device may have written. */
-  const isDraft = (email: Email) => email.mailboxes.includes(folderOf("drafts")?.id ?? "");
+  const isDraft = (email: Mail) => email.mailboxes.includes(folderOf("drafts", email.account)?.id ?? "");
 
   /** Goes on writing a draft from the server; if that fails, the user can at least read it. */
-  async function resume(email: Email) {
+  async function resume(email: Mail) {
     const ref = refOf(email);
     // A double click brings the second one while the first is at it.
-    if (!ref || resuming || composing?.resumes === email.id) return;
+    if (resuming || composing?.resumes === email.id) return;
     resuming = true;
     try {
       if (composing && !(await composer?.close())) return;
@@ -368,7 +398,7 @@
     }
   }
 
-  async function show(email: Email | null, all = false, byItself = false) {
+  async function show(email: Mail | null, all = false, byItself = false) {
     reading = email;
     whole = all;
     picked = [];
@@ -377,7 +407,7 @@
     loadRemote = false;
     recipients = null;
     const ref = email && refOf(email);
-    fetching = ref !== null;
+    fetching = email !== null;
     if (!email || !ref) return;
     const row = rows.find((r) => r.all.some((e) => e.id === email.id));
     // ponytail: the newest five unread ones, as each is a page of its own; the rest are lines in bold.
@@ -459,11 +489,12 @@
   }
 
   /** Opens the message in a window of its own. */
-  function openWindow(email: Email | null) {
+  function openWindow(email: Mail | null) {
     // A draft is open for writing after the first click.
-    if (!email || !open || isDraft(email)) return;
-    const { subject, from, to, receivedAt } = $state.snapshot(email);
-    const data: MessageWindow = { account: open.account, email: email.id, subject, from, to, receivedAt, whole: { ...$state.snapshot(email), to: [] } };
+    if (!email || isDraft(email)) return;
+    const whole = plain($state.snapshot(email));
+    const { subject, from, to, receivedAt } = whole;
+    const data: MessageWindow = { ...refOf(email), subject, from, to, receivedAt, whole: { ...whole, to: [] } };
     dockpost.shell.openWindow(subject || t("noSubject"), data).catch((e) => (error = errorMessage(e)));
   }
 
@@ -516,7 +547,7 @@
     await load();
   }
 
-  async function setFlags(email: Email, flags: { seen?: boolean; flagged?: boolean }) {
+  async function setFlags(email: Mail, flags: { seen?: boolean; flagged?: boolean }) {
     const ref = refOf(email);
     if (!ref) return;
     const { seen, flagged } = email.flags;
@@ -548,22 +579,30 @@
     loaded[account] = list;
   }
 
-  /** Sets a flag on many messages: shown at once, and the server follows. */
-  async function mark(account: string, ids: string[], flags: { seen?: boolean; flagged?: boolean }) {
-    const [marked, counted] = [new Set(ids), new Set<string>()];
-    const kept = [...left].filter(([key]) => JSON.parse(key)[0] === account).flatMap(([, folder]) => folder.emails);
-    for (const email of [...(open?.account === account ? emails : []), ...(reading ? [reading] : []), ...kept]) {
+  /** Tells each account about its own messages, and goes on with the others if one refuses. */
+  async function tellEach(mails: Mail[], tell: (account: string, ids: string[], own: Mail[]) => Promise<unknown>) {
+    const told = await Promise.allSettled([...byAccount(mails)].map(async ([account, own]) => {
+      await change(tell(account, own.map(idOf), own));
+      // Not before: the device may answer this first, with the counts from before.
+      await refreshCounts(account);
+    }));
+    const refused = told.find((r) => r.status === "rejected");
+    if (refused) throw refused.reason;
+  }
+
+  /** Sets a flag on many messages: shown at once, and the servers follow. */
+  async function mark(mails: Mail[], flags: { seen?: boolean; flagged?: boolean }) {
+    const [marked, counted] = [new Set(mails.map((e) => e.id)), new Set<string>()];
+    for (const email of [...emails, ...(reading ? [reading] : []), ...[...left.values()].flatMap((folder) => folder.emails)]) {
       if (!marked.has(email.id)) continue;
       if (!counted.has(email.id) && flags.seen !== undefined && flags.seen !== email.flags.seen) {
-        for (const f of loaded[account] ?? []) if (email.mailboxes.includes(f.id)) f.unread = Math.max(0, f.unread + (flags.seen ? -1 : 1));
+        for (const f of loaded[email.account] ?? []) if (email.mailboxes.includes(f.id)) f.unread = Math.max(0, f.unread + (flags.seen ? -1 : 1));
       }
       counted.add(email.id);
       Object.assign(email.flags, flags);
     }
     try {
-      await change(dockpost.mail.mark({ account, emails: ids, ...flags }));
-      // Not before: the device may answer this first, with the counts from before.
-      await refreshCounts(account);
+      await tellEach(mails, (account, ids) => dockpost.mail.mark({ account, emails: ids, ...flags }));
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -574,24 +613,39 @@
 
   /** Marks every unread message in a folder as read. */
   async function markFolderRead(account: string, mailbox: string) {
+    const place = { account, mailbox };
+    if (keyOfFolder(open) === keyOfFolder(place)) unnoticed = false;
+    const name = isAll(place) ? t("folders.all") : (folders[account]?.find((f) => f.id === mailbox)?.name ?? "");
+    const undos: (() => Promise<void>)[] = [];
+    // One notice for all: each folder that is through adds to what it takes back.
+    await Promise.all(
+      sources(place).map((folder) =>
+        clearFolder(folder, (undo) => {
+          undos.push(undo);
+          notify(t("toast.markedRead", { name }), async () => void (await Promise.all(undos.map((u) => u()))));
+        }),
+      ),
+    );
+  }
+
+  async function clearFolder({ account, mailbox }: Place, done: (undo: () => Promise<void>) => void) {
     const folder = () => loaded[account]?.find((f) => f.id === mailbox);
     const show = (unread: number) => {
       const f = folder();
       if (f) f.unread = unread;
     };
     const before = folder()?.unread ?? 0;
-    if (open?.account === account && open.mailbox === mailbox) unnoticed = false;
     // What shows goes first: reading through a large folder takes a while.
-    const shows = open?.account === account ? emails.filter((e) => !e.flags.seen && e.mailboxes.includes(mailbox)).map((e) => e.id) : [];
-    const unread = new Set(shows);
+    const shows = emails.filter((e) => e.account === account && !e.flags.seen && e.mailboxes.includes(mailbox));
+    const unread = new Map(shows.map((e) => [e.id, e]));
     const key = keyOfFolder({ account, mailbox });
     clearing.set(key, -1);
-    const first = shows.length ? mark(account, shows, { seen: true }) : undefined;
+    const first = shows.length ? mark(shows, { seen: true }) : undefined;
     show(0);
     try {
       for (let offset = 0; ; offset += MAX_PAGE) {
         const page = await dockpost.mail.emails({ account, mailbox, offset, limit: MAX_PAGE });
-        for (const e of page) if (!e.flags.seen) unread.add(e.id);
+        for (const e of page.map((e) => owned(account, e))) if (!e.flags.seen && !unread.has(e.id)) unread.set(e.id, e);
         if (page.length < MAX_PAGE) break;
       }
     } catch (e) {
@@ -599,24 +653,24 @@
       clearing.delete(key);
       return refreshCounts(account);
     }
-    const all = [...unread];
-    if (all.length) notify(t("toast.markedRead", { name: folders[account]?.find((f) => f.id === mailbox)?.name ?? "" }), () => {
+    const all = [...unread.values()];
+    if (all.length) done(() => {
       clearing.delete(key);
-      const told = mark(account, all, { seen: false });
+      const told = mark(all, { seen: false });
       show(before);
       return told;
     });
     // New mail may come in meanwhile: that still counts.
     clearing.set(key, before - all.length / 2);
     const rest = all.slice(shows.length);
-    const then = rest.length ? mark(account, rest, { seen: true }) : undefined;
+    const then = rest.length ? mark(rest, { seen: true }) : undefined;
     await Promise.all([first, then]);
     clearing.delete(key);
     await refreshCounts(account);
   }
 
   /** The picked messages in the list's order, or else the open conversation or message: what an action applies to. */
-  const targets = (): Email[] => {
+  const targets = (): Mail[] => {
     if (chosen.length) return chosen;
     const entry = framed();
     if (entry) return entry.emails;
@@ -662,8 +716,7 @@
   async function toggle(flag: "seen" | "flagged", emails = targets()) {
     if (emails.some((e) => e.id === reading?.id)) unnoticed = false;
     const on = !emails.every((e) => e.flags[flag]);
-    const ids = emails.filter((e) => e.flags[flag] !== on).map((e) => e.id);
-    if (open) await mark(open.account, ids, { [flag]: on });
+    await mark(emails.filter((e) => e.flags[flag] !== on), { [flag]: on });
   }
 
   /** Says what was done; `brief` is for what can be taken back only while the notice shows. */
@@ -674,20 +727,26 @@
     toastTimer = setTimeout(() => (toast = null), 6000);
   }
 
-  const folderOf = (wanted: Mailbox["role"]) => (open ? folders[open.account]?.find((f) => f.role === wanted) : undefined);
+  const folderOf = (wanted: Mailbox["role"], account: string) => folders[account]?.find((f) => f.role === wanted);
+
+  /** The folder in a message's own account, if it has such a one. */
+  type Target = (account: string) => Mailbox | undefined;
 
   /**
    * Shows messages where they went, `target`, or takes them out of the list. If that leaves
    * the open one without its place, the next one opens.
    */
-  function takeOut(gone: Email[], target: Mailbox | null = null) {
+  function takeOut(gone: Mail[], target: Target = () => undefined) {
     if (!open) return;
     const [before, several] = [entries, chosen.length > 1];
     const index = before.findIndex((e) => e.key === current);
     // A conversation does not show what is in the trash or junk, unless that folder is open.
-    const hidden = !grouped || !target || (target.id !== open.mailbox && (target.role === "trash" || target.role === "junk"));
+    const shownIn = ({ account }: Mail) => {
+      const to = target(account);
+      return !grouped || !to || (to.id !== homeOf(account) && (to.role === "trash" || to.role === "junk")) ? null : to.id;
+    };
     const ids = new Set(gone.map((e) => e.id));
-    emails = afterMove(emails, gone, open.mailbox, hidden ? null : target!.id);
+    emails = afterMove(emails, gone, isHere, shownIn);
     picked = picked.filter((id) => !ids.has(id));
     if (!reading || !ids.has(reading.id)) {
       // The frame goes on to the next one.
@@ -708,30 +767,37 @@
   /** What was done, and to how many messages if there were several. */
   const doneTo = (count: number, done: string) => (count > 1 ? t("toast.several", { count, done }) : done);
 
-  /** Moves messages out of the open folder into `target`, with Undo. */
-  async function moveTo(target: Mailbox, done: string, moving = targets()) {
-    moving = moving.filter((e) => !e.mailboxes.includes(target.id));
-    if (!moving.length || !open) return;
-    const { account, mailbox: from } = open;
+  /** Moves messages out of the open folder into `target`, with Undo; `none` says that an account has no such folder. */
+  async function moveTo(target: Target, done: string, moving = targets(), none = "") {
+    if (!open) return;
+    if (moving.some((e) => !target(e.account))) error = none;
+    moving = moving.filter((e) => target(e.account) && !e.mailboxes.includes(target(e.account)!.id));
+    if (!moving.length) return;
+    const folder = open;
     const wasOpen = moving.some((e) => e.id === reading?.id);
     if (wasOpen) notice();
     const chose = { picks: moving.some((e) => picked.includes(e.id)), wasOpen, whole };
-    const before = moving.map((e) => ({ account, email: e.id, mailboxes: $state.snapshot(e.mailboxes) }));
+    const before = $state.snapshot(moving) as Mail[];
+    const from = new Map(sources(folder).map((f) => [f.account, f.mailbox]));
     const was = emails;
     takeOut(moving, target);
     const ids = moving.map((e) => e.id);
-    notify(doneTo(ids.length, done), async () => {
-      // Those that were in one folder only go back together.
-      const homes = new Set(before.filter((b) => b.mailboxes.length === 1).map((b) => b.mailboxes[0]!));
-      await backAgain({ account, mailbox: from }, was, ids, chose, Promise.all([
-        ...[...homes].map((to) => dockpost.mail.move({ account, emails: before.filter((b) => b.mailboxes.length === 1 && b.mailboxes[0] === to).map((b) => b.email), to })),
-        ...before.filter((b) => b.mailboxes.length !== 1).map((update) => dockpost.mail.update(update)),
-      ]));
-    });
+    notify(doneTo(ids.length, done), () =>
+      backAgain(folder, was, ids, chose, () => tellEach(before, (account, _, own) => {
+        // Those that were in one folder only go back together.
+        const single = own.filter((e) => e.mailboxes.length === 1);
+        const homes = new Set(single.map((e) => e.mailboxes[0]!));
+        return Promise.all([
+          ...[...homes].map((to) => dockpost.mail.move({ account, emails: single.filter((e) => e.mailboxes[0] === to).map(idOf), to })),
+          ...own.filter((e) => e.mailboxes.length !== 1).map((e) => dockpost.mail.update({ ...refOf(e), mailboxes: e.mailboxes })),
+        ]);
+      })),
+    );
     try {
-      await Promise.all([change(dockpost.mail.move({ account, emails: ids, from, to: target.id })), refreshCounts(account)]);
-      // The device may have answered with the counts from before.
-      await refreshCounts(account);
+      const told = tellEach(moving, (account, emails) => dockpost.mail.move({ account, emails, from: from.get(account), to: target(account)!.id }));
+      // The device counts at once, the servers answer later.
+      for (const account of byAccount(moving).keys()) void refreshCounts(account).catch(() => {});
+      await told;
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -746,9 +812,9 @@
     whole: boolean;
   }
 
-  /** Shows messages in the list again as they were, open or picked, while the server is `told`. */
-  async function backAgain(folder: { account: string; mailbox: string }, was: Email[], ids: string[], { picks, wasOpen, whole }: Chose, told: Promise<unknown>) {
-    const known = change(told);
+  /** Shows messages in the list again as they were, open or picked, while the servers are told. */
+  async function backAgain(folder: Place, was: Mail[], ids: string[], { picks, wasOpen, whole }: Chose, tell: () => Promise<unknown>) {
+    const known = tell();
     if (keyOfFolder(open) === keyOfFolder(folder)) {
       const now = new Map(emails.map((e) => [e.id, e]));
       const [before, back] = [new Set(was.map((e) => e.id)), new Set(ids)];
@@ -759,12 +825,12 @@
     await known.finally(load);
   }
 
-  const snoozes = $derived(!!open && (folderOf("snoozed") !== undefined || accounts.some((a) => a.id === open?.account && a.features.includes("folders"))));
+  const canSnooze = (emails: Mail[]) =>
+    emails.length > 0 && emails.every((e) => folderOf("snoozed", e.account) !== undefined || accounts.some((a) => a.id === e.account && a.features.includes("folders")));
 
   /** Has messages wait until a time, out of sight, with Undo; those that wait already get the new time. */
-  async function snooze(until: Date, moving: Email[]) {
+  async function snooze(until: Date, moving: Mail[]) {
     if (!moving.length || !open) return;
-    const { account } = open;
     const ids = moving.map((e) => e.id);
     const at = until.toISOString();
     if (role() === "snoozed") {
@@ -775,12 +841,11 @@
       if (wasOpen) notice();
       const chose = { picks: moving.some((e) => picked.includes(e.id)), wasOpen, whole };
       const [was, folder] = [emails, open];
-      takeOut(moving, folderOf("snoozed"));
-      notify(doneTo(ids.length, t("toast.snoozed", { when: when(at) })), () => backAgain(folder, was, ids, chose, dockpost.mail.unsnooze({ account, emails: ids })));
+      takeOut(moving, (account) => folderOf("snoozed", account));
+      notify(doneTo(ids.length, t("toast.snoozed", { when: when(at) })), () => backAgain(folder, was, ids, chose, () => tellEach(moving, (account, emails) => dockpost.mail.unsnooze({ account, emails }))));
     }
     try {
-      await change(dockpost.mail.snooze({ account, emails: ids, until: at }));
-      await refreshCounts(account);
+      await tellEach(moving, (account, emails) => dockpost.mail.snooze({ account, emails, until: at }));
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -789,14 +854,12 @@
   }
 
   /** Brings snoozed messages back at once. */
-  async function unsnooze(back: Email[]) {
-    if (!back.length || !open) return;
-    const { account } = open;
+  async function unsnooze(back: Mail[]) {
+    if (!back.length) return;
     takeOut(back);
     notify(doneTo(back.length, t("toast.unsnoozed")));
     try {
-      await change(dockpost.mail.unsnooze({ account, emails: back.map((e) => e.id) }));
-      await refreshCounts(account);
+      await tellEach(back, (account, emails) => dockpost.mail.unsnooze({ account, emails }));
     } catch (e) {
       toast = null;
       error = errorMessage(e);
@@ -807,34 +870,27 @@
   const movedTo = (target: Mailbox) => t("toast.moved", { name: target.name });
 
   function archive(emails = targets()) {
-    const target = folderOf("archive");
-    if (emails.length && !target) error = t("archive.none");
-    else if (target) return moveTo(target, t("toast.archived"), emails);
+    return moveTo((account) => folderOf("archive", account), t("toast.archived"), emails, t("archive.none"));
   }
 
   /** Moves the messages to the trash; those already there are removed for good, after asking. */
   function trash(emails = targets()) {
-    if (!emails.length) return;
-    const inTrash = emails.filter((e) => role() === "trash" && e.mailboxes.includes(open?.mailbox ?? ""));
+    const inTrash = emails.filter((e) => role() === "trash" && isHere(e));
     if (inTrash.length) {
       removing = inTrash;
       return;
     }
-    const target = folderOf("trash");
-    if (!target) error = t("trash.none");
-    else return moveTo(target, t("toast.trashed"), emails);
+    return moveTo((account) => folderOf("trash", account), t("toast.trashed"), emails, t("trash.none"));
   }
 
   async function removeForGood() {
     const gone = removing;
-    const account = open?.account;
     removing = null;
-    if (!gone || !account) return;
+    if (!gone) return;
     takeOut(gone);
     try {
-      await change(Promise.all(gone.map((email) => dockpost.mail.remove({ account, email: email.id }))));
+      await tellEach(gone, (_, __, own) => Promise.all(own.map((email) => dockpost.mail.remove(refOf(email)))));
       notify(doneTo(gone.length, t("toast.removed")));
-      await refreshCounts(account);
     } catch (e) {
       error = errorMessage(e);
       await load();
@@ -843,10 +899,9 @@
 
   /** Moves the messages to the junk folder, or from there back to the Inbox. */
   function junk(emails = targets()) {
-    if (!emails.length) return;
-    const target = folderOf(role() === "junk" ? "inbox" : "junk");
-    if (!target) error = t("junk.none");
-    else return moveTo(target, movedTo(target), emails);
+    const target: Target = (account) => folderOf(role() === "junk" ? "inbox" : "junk", account);
+    const named = emails.map((e) => target(e.account)).find((f) => f);
+    return moveTo(target, named ? movedTo(named) : "", emails, t("junk.none"));
   }
 
   /** Opens the menu for messages at the pointer, or below what the keyboard asked for it on. */
@@ -869,6 +924,7 @@
   function openMenu(kind: "more" | "move" | "snooze") {
     const entry = chosen.length ? undefined : framed();
     const at = document.getElementById(entry && entry.key !== current ? entry.key : "more")?.getBoundingClientRect();
+    if (kind === "move" && byAccount(targets()).size > 1) return void (error = t("move.oneAccount"));
     if (targets().length && at) menu = { kind, x: at.left, y: at.bottom + 4, aim: entry && entry.key !== current ? entry : undefined };
   }
 
@@ -883,11 +939,12 @@
     const emails = aim?.emails ?? targets();
     if (!emails.length || !open) return [];
     if (kind === "move") {
-      const { mailbox } = open;
+      const [account, other] = byAccount(emails).keys();
+      if (other !== undefined) return [];
       // ponytail: the server's order, flat; the user's own arrangement lives in Folders.svelte.
-      return arrange(folders[open.account] ?? [], NO_SETTINGS)
-        .filter((f) => f.id !== mailbox && f.role !== "drafts" && f.role !== "sent" && f.role !== "snoozed")
-        .map((f) => ({ label: f.name, run: () => moveTo(f, movedTo(f), emails) }));
+      return arrange(folders[account!] ?? [], NO_SETTINGS)
+        .filter((f) => f.id !== homeOf(account!) && f.role !== "drafts" && f.role !== "sent" && f.role !== "snoozed")
+        .map((f) => ({ label: f.name, run: () => moveTo(() => f, movedTo(f), emails) }));
     }
     if (kind === "snooze") {
       return [
@@ -909,8 +966,9 @@
           ]
         : []),
       ...(aim ? [{ ...item("message.archive", "archive", () => archive(emails)), apart: !!writing }, item("message.delete", "delete", () => trash(emails))] : []),
-      item("message.move", "move", () => (menu = { kind: "move", x, y, aim })),
-      ...(snoozes ? [item("message.snooze", "snooze", () => (menu = { kind: "snooze", x, y, aim }))] : []),
+      // A folder belongs to one account.
+      { ...item("message.move", "move", () => (menu = { kind: "move", x, y, aim })), disabled: byAccount(emails).size > 1 },
+      ...(canSnooze(emails) ? [item("message.snooze", "snooze", () => (menu = { kind: "snooze", x, y, aim }))] : []),
       ...(role() === "snoozed" ? [{ label: t("message.unsnooze"), run: () => unsnooze(emails) }] : []),
       item(role() === "junk" ? "message.notJunk" : "message.junk", "junk", () => junk(emails)),
       item(emails.every((e) => e.flags.seen) ? "message.markUnread" : "message.markRead", "toggle-read", () => toggle("seen", emails)),
@@ -920,13 +978,13 @@
     ];
   }
 
-  function single(email: Email): MenuItem[] {
+  function single(email: Mail): MenuItem[] {
     return [
       ...offered.map((action) => ({ label: action.title, run: () => handOver(action, email) })),
-      ...(email.from[0] && ruled(open?.account) ? [{ label: t("message.rule"), run: () => openRules(open?.account, email.from[0]?.email) }] : []),
+      ...(email.from[0] && ruled(email.account) ? [{ label: t("message.rule"), run: () => openRules(email.account, email.from[0]?.email) }] : []),
       { label: t("message.print"), shortcut: actions.print!.key, run: () => print(email) },
       { label: t("message.window"), shortcut: actions.window!.key, run: () => openWindow(email) },
-      ...(accounts.some((a) => a.id === open?.account && a.features.includes("source"))
+      ...(accounts.some((a) => a.id === email.account && a.features.includes("source"))
         ? [
             { label: t("message.source"), run: () => (sourceOf = refOf(email)) },
             { label: t("message.saveFile"), run: () => saveFile(refOf(email)) },
@@ -984,18 +1042,18 @@
     }
   }
 
-  const roleOf = (folder: { account: string; mailbox: string }) => folders[folder.account]?.find((f) => f.id === folder.mailbox)?.role;
+  const roleOf = (folder: Place): Mailbox["role"] | undefined => isAll(folder) ? "inbox" : folders[folder.account]?.find((f) => f.id === folder.mailbox)?.role;
   const role = () => (open ? roleOf(open) : null);
-  const title = $derived.by(() => (open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.name : null) ?? t("folders"));
+  const title = $derived.by(() => (isAll(open) ? t("folders.all") : open ? folders[open.account]?.find((f) => f.id === open?.mailbox)?.name : null) ?? t("folders"));
   const localDraftIds = $derived(new Set([...drafts, ...outbox].map((d) => d.remoteId)));
-  const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(e.id)) : emails);
+  const listed = $derived(role() === "drafts" ? emails.filter((e) => !localDraftIds.has(idOf(e))) : emails);
 
   const planned = (q: QueuedMessage) => isLater(q.sendAt);
 
   const chosen = $derived(listed.filter((e) => picked.includes(e.id)));
 
   const grouped = $derived(grouping && role() !== "drafts");
-  const allRows = $derived.by(() => rowsOf(listed, open?.mailbox ?? "", grouped));
+  const allRows = $derived.by(() => rowsOf(listed, isHere, grouped));
   // The open message stays until the user turns to another, also once it is read.
   const rows = $derived(
     filter
@@ -1008,30 +1066,30 @@
   /** The one entry that Tab stops at; the arrows go on from there. */
   const stop = $derived(entries.some((e) => e.key === current) ? current : entries[0]?.key);
   /** The other messages of the open conversation, newest first. */
-  const others = $derived.by((): Email[] => {
+  const others = $derived.by((): Mail[] => {
     const open = whole ? reading : null;
     return open ? (rows.find((r) => r.key === keyOf(open, true))?.all.filter((e) => e.id !== open.id) ?? []) : [];
   });
   /** The folder of a message that a conversation shows from elsewhere. */
-  const elsewhere = (email: Email) =>
-    open && !email.mailboxes.includes(open.mailbox) ? folders[open.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
+  const elsewhere = (email: Mail) =>
+    open && !isHere(email) ? folders[email.account]?.find((f) => email.mailboxes.includes(f.id))?.name : undefined;
 
-  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: Forwarded; late?: Late; unsigned?: boolean } = {}) {
-    const account = open?.account ?? accounts[0]?.id;
+  function compose(message: OutgoingMessage = { to: [], subject: "", text: "" }, more: { forwarding?: Forwarded; late?: Late; unsigned?: boolean } = {}, from?: string) {
+    const account = from || open?.account || accounts[0]?.id;
     if (account) composing = { account, message, ...more };
   }
 
-  /** The address the open account writes from, which is its name. */
-  const me = $derived(accounts.find((a) => a.id === open?.account)?.name ?? "");
+  /** The address an account writes from, which is its name. */
+  const addressOf = (account: string) => accounts.find((a) => a.id === account)?.name ?? "";
   /** The open message, if it may offer to unsubscribe. Answering junk would only invite more. */
   const leavable = $derived(reading && !["sent", "drafts", "junk"].includes(role() ?? "") ? refOf(reading) : null);
-  const everyone = $derived(reading ? answerTo(reading, recipients, me, true) : null);
+  const everyone = $derived.by(() => (reading ? answerTo(reading, recipients, addressOf(reading.account), true) : null));
   const several = $derived(everyone !== null && everyone.to.length + everyone.cc.length > 1);
 
   /** Opens an answer to a message, or the message to forward, with the original below. */
   async function answer(kind: "reply" | "all" | "forward", email = oneMessage()) {
-    const ref = email && refOf(email);
-    if (!email || !ref || (composing && !(await composer?.close()))) return;
+    if (!email || (composing && !(await composer?.close()))) return;
+    const ref = refOf(email);
     const wasOpen = reading?.id === email.id;
     if (wasOpen) notice();
     let known = wasOpen ? recipients : null;
@@ -1071,18 +1129,18 @@
         t("forward.to", { to: formatRecipients(known?.to ?? email.to) }),
         ...(known?.cc.length ? [t("forward.cc", { cc: formatRecipients(known.cc) })] : []),
       ];
-      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, { forwarding: { ...ref, attached: email.hasAttachment } });
+      compose({ to: [], subject: prefixed(email.subject, "Fwd:", /^(fwd?|wg):/i), text: "", html: quote(intro, content) }, { forwarding: { ...ref, attached: email.hasAttachment } }, ref.account);
       return;
     }
     const intro = [t("reply.intro", { when: date, sender: sender(email) })];
     const subject = prefixed(email.subject, "Re:", /^(re|aw):/i);
-    const address = me;
+    const address = addressOf(ref.account);
     const late: Late = {
       quote: original.then((content) => quote(intro, content)),
       // The sender may want answers elsewhere, which only the server knows.
       to: known ? undefined : dockpost.mail.recipients(ref).then((known) => answerTo(email, known, address, false).to).catch(() => null),
     };
-    compose({ ...answerTo(email, known, me, kind === "all"), subject, text: "", replyToEmail: email.id }, { late });
+    compose({ ...answerTo(email, known, address, kind === "all"), subject, text: "", replyToEmail: ref.email }, { late }, ref.account);
   }
 
   function composed({ held, discarded, unplanned, unchanged }: { held?: Held; discarded?: { account: string; draft: string }; unplanned?: boolean; unchanged?: boolean }) {
@@ -1126,12 +1184,11 @@
     await load();
   }
 
-  async function sendNow(entry: QueuedMessage) {
-    if (!open) return;
+  async function sendNow(entry: Queued) {
     // Shown at once: the server may take a while to answer.
     outbox = outbox.map((q) => (q.id === entry.id ? { ...q, failed: false, sendAt: null } : q));
     try {
-      await dockpost.mail.retrySend({ account: open.account, id: entry.id });
+      await dockpost.mail.retrySend({ account: entry.account, id: entry.id });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -1150,7 +1207,7 @@
     archive: { key: "E", run: () => archive() },
     delete: { key: "Delete", run: () => trash() },
     move: { key: "V", run: () => openMenu("move") },
-    snooze: { key: "B", run: () => snoozes && openMenu("snooze") },
+    snooze: { key: "B", run: () => canSnooze(targets()) && openMenu("snooze") },
     junk: { key: "!", run: () => junk() },
     more: { key: "M", run: () => openMenu("more") },
     undo: { key: "Z", run: undo },
@@ -1220,18 +1277,18 @@
   /** Answers, forwards or deletes a message from its own window, in the folder it is in. */
   async function doAsked({ what, account, email }: Asked) {
     if (composing && !(await composer?.close())) return;
-    if (open?.account !== account || !email.mailboxes.includes(open.mailbox)) {
+    const mail = owned(account, email);
+    if (!isHere(mail)) {
       if (!email.mailboxes[0]) return;
       await openFolder(account, email.mailboxes[0]);
     }
-    const now = emails.find((e) => e.id === email.id) ?? email;
+    const now = emails.find((e) => e.id === mail.id) ?? mail;
     await (what === "delete" ? trash([now]) : answer(what, now));
   }
 
   /** Hands the email being read to another view, which shows it and saves only what the user confirms. */
-  function handOver(action: Action, email: Email) {
+  function handOver(action: Action, email: Mail) {
     const ref = refOf(email);
-    if (!ref) return;
     const { subject, from, receivedAt, preview } = email;
     dockpost.actions
       .invoke(action, { account: ref.account, email: ref.email, subject, from: $state.snapshot(from), receivedAt, preview })
@@ -1239,9 +1296,8 @@
   }
 
   onMount(() => {
-    dockpost.storage
-      .get<boolean>("grouping")
-      .then((stored) => (grouping = stored ?? true))
+    Promise.all([dockpost.storage.get<boolean>("grouping"), dockpost.storage.get<boolean>("allInboxes")])
+      .then(([grouped, all]) => [grouping, startsWithAll] = [grouped ?? true, all ?? false])
       .catch((e) => (error = errorMessage(e)))
       .finally(load);
     const listActions = () =>
@@ -1285,7 +1341,8 @@
       focus = false;
       await openFolder(data.account, mailbox);
       if (open?.account !== data.account || open.mailbox !== mailbox) return;
-      await read(emails.find((e) => e.id === data.email.id) ?? data.email);
+      const mail = owned(data.account, data.email);
+      await read(emails.find((e) => e.id === mail.id) ?? mail);
     });
     // A compose window docked again: the message goes on here.
     const offWindow = dockpost.on("windowClosed", async ({ data }) => {
@@ -1309,7 +1366,7 @@
 
 <svelte:window {onkeydown} {onblur} />
 
-{#snippet arrived(email: Email)}
+{#snippet arrived(email: Mail)}
   {#if email.snoozedUntil}
     <time title={t(role() === "snoozed" ? "snooze.until" : "snooze.back", { when: when(email.snoozedUntil) })}><Icon name="clock" size={11} /> {inList(email.snoozedUntil, today)}</time>
   {:else}
@@ -1317,13 +1374,13 @@
   {/if}
 {/snippet}
 
-{#snippet who(email: Email)}
+{#snippet who(email: Mail)}
   <div class="who">
     <p class="muted">
       {sender(email)}{senderAddress(email) && ` <${senderAddress(email)}>`} · {when(email.receivedAt)}
       {#if leavable}
         {#key email.id}
-          <Unsubscribe {dockpost} ref={leavable} from={sender(email)} ondone={() => notify(t("toast.unsubscribed"))} onmessage={(message) => compose(message, { unsigned: true })} />
+          <Unsubscribe {dockpost} ref={leavable} from={sender(email)} ondone={() => notify(t("toast.unsubscribed"))} onmessage={(message) => compose(message, { unsigned: true }, email.account)} />
         {/key}
       {/if}
     </p>
@@ -1331,11 +1388,10 @@
   </div>
 {/snippet}
 
-{#snippet parts(emails: Email[])}
+{#snippet parts(emails: Mail[])}
   {#each emails as email (email.id)}
     <Part
       {dockpost}
-      account={open!.account}
       {email}
       place={elsewhere(email)}
       open={unfolded.includes(email.id)}
@@ -1353,18 +1409,19 @@
     {accounts}
     {folders}
     {open}
+    all={inboxes.length > 1 ? unread : null}
     onopen={openFolder}
     onmarkread={markFolderRead}
     oncompose={() => compose()}
     onsync={syncNow}
     syncing={syncing.length > 0}
-    accepts={dragged && open ? open.account : null}
+    accepts={dragged && byAccount(dragged).size === 1 ? dragged[0]!.account : null}
     onmovehere={(folder) => {
       const moving = dragged;
       // The list entry goes away with the move, and with it its `dragend`.
       dragged = null;
       if (moving && folder.role === "snoozed") snoozing = moving;
-      else if (moving) void moveTo(folder, movedTo(folder), moving);
+      else if (moving) void moveTo(() => folder, movedTo(folder), moving);
     }}
     onchanged={foldersChanged}
     onrules={openRules}
@@ -1408,7 +1465,7 @@
     {/if}
     <!-- Planned ones are drafts until their time comes. -->
     {#each outbox.filter((q) => q.failed || !q.sendAt || (planned(q) && role() === "drafts")) as entry (entry.id)}
-      {@const account = open!.account}
+      {@const account = entry.account}
       <div class="outbox" class:failed={entry.failed} role="status">
         {#if entry.failed}
           <span><strong>{t("outbox.failed")}</strong> {entry.subject || t("noSubject")} · {entry.error ? errorMessage(entry.error) : ""}</span>
@@ -1477,7 +1534,7 @@
                 <span class="avatar" style:--hue={hue(person?.email ?? "")} aria-hidden="true" title={t("list.pick")}><span>{initials(person)}</span></span>
                 <span class="text">
                   <span class="row">
-                    <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, me, t("list.me")) : sender(email)}</span>
+                    <span class="from">{#if all.some((e) => e.flags.flagged)}<span class="flag" aria-label={t("list.flagged")}>⚑</span>{/if}{role() === "sent" ? t("drafts.to", { names: names(email.to) || t("drafts.nobody") }) : many ? writers(all, addressOf(email.account), t("list.me")) : sender(email)}</span>
                     <span class="meta">
                       {#if many}<span class="count" aria-label={t("list.count", { count: all.length })}>{all.length}</span>{/if}
                       {#if all.some((e) => !e.flags.seen)}<span class="dot" aria-label={t("list.unread")}></span>{/if}
@@ -1487,6 +1544,7 @@
                   </span>
                   <span class="subject">{email.subject || t("noSubject")}</span>
                   <span class="preview">{email.preview}</span>
+                  {#if isAll(open)}<span class="place" title={addressOf(email.account)}>{addressOf(email.account)}</span>{/if}
                 </span>
               </button>
               {#if many}
@@ -1767,6 +1825,9 @@
     font-weight: 600;
   }
   .place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--muted);
     font-size: 11px;
   }
