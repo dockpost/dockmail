@@ -131,6 +131,7 @@
   "attachments.saved": "Enregistré dans Téléchargements sous le nom {name}",
   "attachments.unnamed": "Pièce jointe",
   "compose.attach": "Joindre des fichiers",
+  "compose.plain": "Texte brut",
   "compose.detach": "Retirer {name}",
   "compose.filesLocal": "Les fichiers restent sur cet appareil jusqu'à l'envoi du message.",
   "compose.sending": "Envoi…",

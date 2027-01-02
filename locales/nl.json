@@ -131,6 +131,7 @@
   "attachments.saved": "Opgeslagen in Downloads als {name}",
   "attachments.unnamed": "Bijlage",
   "compose.attach": "Bestanden bijvoegen",
+  "compose.plain": "Platte tekst",
   "compose.detach": "{name} verwijderen",
   "compose.filesLocal": "Bestanden blijven op dit apparaat totdat je het bericht verzendt.",
   "compose.sending": "Verzenden…",

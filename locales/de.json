@@ -131,6 +131,7 @@
   "attachments.saved": "In Downloads gespeichert als {name}",
   "attachments.unnamed": "Anhang",
   "compose.attach": "Dateien anhängen",
+  "compose.plain": "Nur Text",
   "compose.detach": "{name} entfernen",
   "compose.filesLocal": "Dateien bleiben auf diesem Gerät, bis du die Nachricht sendest.",
   "compose.sending": "Wird gesendet …",

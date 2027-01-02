@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fromText, toText } from "./richtext";
+import { fromText, toLines, toText } from "./richtext";
 
 describe("the plain-text alternative", () => {
   it("keeps lines, list items, quotes and link targets", () => {
@@ -20,5 +20,17 @@ describe("the plain-text alternative", () => {
   it("round-trips plain text", () => {
     const text = "Line one\nLine <two> & three";
     expect(toText(fromText(text))).toBe(text);
+  });
+});
+
+describe("plain text from the editor", () => {
+  it("keeps spaces and empty lines", () => {
+    expect(toLines("<div>a  b</div><div><br></div><div><br></div><div>&nbsp; c</div>")).toBe("a  b\n\n\n  c");
+    expect(toLines("a<br>b<div>c<br></div><div><div>d</div></div>")).toBe("a\nb\nc\nd");
+  });
+
+  it("is what was put in", () => {
+    const text = "Hi\n\n> 1 < 2 & 3\n  -- \nJane";
+    expect(toLines(fromText(text))).toBe(text);
   });
 });

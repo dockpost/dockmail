@@ -77,6 +77,6 @@
   .error {
     margin: 0;
     padding: 6px 20px;
-    color: #c2362f;
+    color: var(--danger, #c2362f);
   }
 </style>

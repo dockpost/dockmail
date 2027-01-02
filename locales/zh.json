@@ -131,6 +131,7 @@
   "attachments.saved": "已保存到“下载”，文件名为 {name}",
   "attachments.unnamed": "附件",
   "compose.attach": "添加附件",
+  "compose.plain": "纯文本",
   "compose.detach": "移除 {name}",
   "compose.filesLocal": "在你发送邮件之前，文件会保留在此设备上。",
   "compose.sending": "正在发送…",

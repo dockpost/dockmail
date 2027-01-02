@@ -131,6 +131,7 @@
   "attachments.saved": "Zapisano w Pobranych jako {name}",
   "attachments.unnamed": "Załącznik",
   "compose.attach": "Załącz pliki",
+  "compose.plain": "Zwykły tekst",
   "compose.detach": "Usuń {name}",
   "compose.filesLocal": "Pliki pozostają na tym urządzeniu do czasu wysłania wiadomości.",
   "compose.sending": "Wysyłanie…",

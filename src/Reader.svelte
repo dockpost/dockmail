@@ -79,7 +79,7 @@
     color: var(--muted);
   }
   .error {
-    color: #c2362f;
+    color: var(--danger, #c2362f);
     margin: 8px 20px;
   }
 </style>

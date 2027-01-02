@@ -131,6 +131,7 @@
   "attachments.saved": "İndirilenler'e {name} adıyla kaydedildi",
   "attachments.unnamed": "Ek",
   "compose.attach": "Dosya ekle",
+  "compose.plain": "Düz metin",
   "compose.detach": "Kaldır: {name}",
   "compose.filesLocal": "Siz iletiyi gönderene kadar dosyalar bu cihazda kalır.",
   "compose.sending": "Gönderiliyor…",

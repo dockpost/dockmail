@@ -131,6 +131,7 @@
   "attachments.saved": "डाउनलोड में {name} नाम से सहेजा गया",
   "attachments.unnamed": "अटैचमेंट",
   "compose.attach": "फ़ाइलें अटैच करें",
+  "compose.plain": "सादा टेक्स्ट",
   "compose.detach": "{name} हटाएँ",
   "compose.filesLocal": "जब तक आप संदेश नहीं भेजते, फ़ाइलें इसी डिवाइस पर रहती हैं।",
   "compose.sending": "भेजा जा रहा है…",

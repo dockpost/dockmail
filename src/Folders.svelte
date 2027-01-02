@@ -439,6 +439,7 @@
   }
   .folder.active {
     background: color-mix(in srgb, var(--accent) 18%, transparent);
+    box-shadow: inset 3px 0 var(--accent);
     color: var(--ink);
   }
   .folder.active .name {
@@ -524,7 +525,7 @@
     box-shadow: inset 0 0 0 1px var(--accent);
   }
   .error {
-    color: #c2362f;
+    color: var(--danger, #c2362f);
     margin: 8px;
   }
   .muted {

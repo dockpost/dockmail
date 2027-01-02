@@ -131,6 +131,7 @@
   "attachments.saved": "ダウンロードに {name} として保存しました",
   "attachments.unnamed": "添付ファイル",
   "compose.attach": "ファイルを添付",
+  "compose.plain": "テキストのみ",
   "compose.detach": "{name} を削除",
   "compose.filesLocal": "メッセージを送信するまで、ファイルはこのデバイスに残ります。",
   "compose.sending": "送信中…",
