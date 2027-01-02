@@ -320,5 +320,20 @@
   "guestAnswer.tentative": "{name} forse parteciperà",
   "guestAnswer.declined": "{name} ha rifiutato il tuo invito",
   "guestAnswer.outdated": "Dopo è arrivata una risposta più recente o l'evento è stato modificato.",
-  "guestAnswer.doubtful": "Non compare nell'evento: {email} non è tra gli invitati, oppure la risposta è stata inviata da qualcun altro."
+  "guestAnswer.doubtful": "Non compare nell'evento: {email} non è tra gli invitati, oppure la risposta è stata inviata da qualcun altro.",
+  "folders.all": "Tutte le caselle di posta in arrivo",
+  "move.oneAccount": "Questi messaggi provengono da account diversi. Seleziona quelli di un solo account per spostarli in una cartella.",
+  "templates": "Modelli",
+  "templates.none": "Ancora nessun modello. Scrivi un testo e salvalo qui per riutilizzarlo.",
+  "templates.insert": "Inserisci nel messaggio",
+  "templates.name": "Nome",
+  "templates.noName": "Dai un nome al modello.",
+  "templates.taken": "Esiste già un modello “{name}”.",
+  "templates.rename": "Rinomina",
+  "templates.renameOne": "Rinomina {name}",
+  "templates.delete": "Elimina",
+  "templates.deleteOne": "Elimina {name}",
+  "templates.deleted": "“{name}” eliminato.",
+  "templates.saveAs": "Salva questo testo come modello",
+  "templates.save": "Salva"
 }

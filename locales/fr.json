@@ -320,5 +320,20 @@
   "guestAnswer.tentative": "{name} viendra peut-être",
   "guestAnswer.declined": "{name} a refusé votre invitation",
   "guestAnswer.outdated": "Une réponse plus récente ou une modification de l'événement est arrivée ensuite.",
-  "guestAnswer.doubtful": "Cela n'apparaît pas dans l'événement : {email} n'est pas invité, ou quelqu'un d'autre a envoyé la réponse."
+  "guestAnswer.doubtful": "Cela n'apparaît pas dans l'événement : {email} n'est pas invité, ou quelqu'un d'autre a envoyé la réponse.",
+  "folders.all": "Toutes les boîtes de réception",
+  "move.oneAccount": "Ces messages viennent de comptes différents. Sélectionnez ceux d’un seul compte pour les déplacer vers un dossier.",
+  "templates": "Modèles",
+  "templates.none": "Aucun modèle pour l’instant. Écrivez un texte, puis enregistrez-le ici pour le réutiliser.",
+  "templates.insert": "Insérer dans le message",
+  "templates.name": "Nom",
+  "templates.noName": "Donnez un nom au modèle.",
+  "templates.taken": "Il existe déjà un modèle « {name} ».",
+  "templates.rename": "Renommer",
+  "templates.renameOne": "Renommer {name}",
+  "templates.delete": "Supprimer",
+  "templates.deleteOne": "Supprimer {name}",
+  "templates.deleted": "« {name} » supprimé.",
+  "templates.saveAs": "Enregistrer ce texte comme modèle",
+  "templates.save": "Enregistrer"
 }

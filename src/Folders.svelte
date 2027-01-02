@@ -5,6 +5,7 @@
 
   import { type FolderSettings, NO_SETTINGS, arrange, expandedTo, iconOf, moveBefore, settingsKey, siblings, tree } from "./folders";
   import { errorMessage, t } from "./i18n.svelte";
+  import { ALL } from "./joined";
   import Icon from "./Icon.svelte";
   import FolderDialog from "./FolderDialog.svelte";
   import Menu from "./Menu.svelte";
@@ -15,6 +16,7 @@
     accounts,
     folders,
     open,
+    all,
     onopen,
     onmarkread,
     oncompose,
@@ -29,6 +31,8 @@
     accounts: Account[];
     folders: Record<string, Mailbox[]>;
     open: { account: string; mailbox: string } | null;
+    /** The unread messages in all inboxes together, if there are several. */
+    all: number | null;
     onopen: (account: string, mailbox: string) => void;
     onmarkread: (account: string, mailbox: string) => void;
     oncompose: () => void;
@@ -75,7 +79,7 @@
           ]
         : []),
       ...(features.includes("rules") ? [{ label: t("folders.rules"), run: () => onrules(account) }] : []),
-      { label: t("folders.editAll"), run: () => toggleEditing(account) },
+      ...(account === ALL.account ? [] : [{ label: t("folders.editAll"), run: () => toggleEditing(account) }]),
     ];
   }
 
@@ -152,6 +156,26 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if accounts.length === 0}<p class="muted">{t("noAccounts")}</p>{/if}
+  {#if all !== null}
+    {@const folder = { id: ALL.mailbox, name: t("folders.all"), role: "inbox", unread: all } as Mailbox}
+    <ul>
+      <li>
+        <button
+          id="f-{folder.id}"
+          class="folder"
+          class:active={open?.account === ALL.account}
+          aria-current={open?.account === ALL.account ? "true" : undefined}
+          aria-haspopup="menu"
+          onclick={() => onopen(ALL.account, ALL.mailbox)}
+          oncontextmenu={(e) => openMenu(e, ALL.account, folder)}
+        >
+          <Icon name="inbox" />
+          <span class="name">{folder.name}</span>
+          {#if all}<span class="count">{all}</span>{/if}
+        </button>
+      </li>
+    </ul>
+  {/if}
   {#each accounts as account (account.id)}
     {@const isEditing = editing === account.id}
     {@const hidden = mine(account.id).hidden}

@@ -330,5 +330,20 @@
   "guestAnswer.tentative": "{name} może przyjdzie",
   "guestAnswer.declined": "{name} odrzuca Twoje zaproszenie",
   "guestAnswer.outdated": "Później przyszła nowsza odpowiedź lub wydarzenie się zmieniło.",
-  "guestAnswer.doubtful": "Nie widać tego w wydarzeniu: {email} nie ma na liście gości lub odpowiedź wysłał ktoś inny."
+  "guestAnswer.doubtful": "Nie widać tego w wydarzeniu: {email} nie ma na liście gości lub odpowiedź wysłał ktoś inny.",
+  "folders.all": "Wszystkie skrzynki odbiorcze",
+  "move.oneAccount": "Te wiadomości pochodzą z różnych kont. Zaznacz wiadomości z jednego konta, aby przenieść je do folderu.",
+  "templates": "Szablony",
+  "templates.none": "Nie ma jeszcze szablonów. Napisz tekst i zapisz go tutaj, aby użyć go ponownie.",
+  "templates.insert": "Wstaw do wiadomości",
+  "templates.name": "Nazwa",
+  "templates.noName": "Nadaj szablonowi nazwę.",
+  "templates.taken": "Szablon „{name}” już istnieje.",
+  "templates.rename": "Zmień nazwę",
+  "templates.renameOne": "Zmień nazwę: {name}",
+  "templates.delete": "Usuń",
+  "templates.deleteOne": "Usuń: {name}",
+  "templates.deleted": "Usunięto „{name}”.",
+  "templates.saveAs": "Zapisz ten tekst jako szablon",
+  "templates.save": "Zapisz"
 }

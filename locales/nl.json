@@ -319,5 +319,20 @@
   "guestAnswer.tentative": "{name} komt misschien",
   "guestAnswer.declined": "{name} heeft je uitnodiging afgewezen",
   "guestAnswer.outdated": "Daarna kwam een nieuwer antwoord of is de afspraak gewijzigd.",
-  "guestAnswer.doubtful": "Dit staat niet bij de afspraak: {email} is niet uitgenodigd, of iemand anders heeft het antwoord gestuurd."
+  "guestAnswer.doubtful": "Dit staat niet bij de afspraak: {email} is niet uitgenodigd, of iemand anders heeft het antwoord gestuurd.",
+  "folders.all": "Alle postvakken IN",
+  "move.oneAccount": "Deze berichten zijn van verschillende accounts. Selecteer die van één account om ze naar een map te verplaatsen.",
+  "templates": "Sjablonen",
+  "templates.none": "Nog geen sjablonen. Schrijf een tekst en bewaar die hier om hem opnieuw te gebruiken.",
+  "templates.insert": "In het bericht invoegen",
+  "templates.name": "Naam",
+  "templates.noName": "Geef het sjabloon een naam.",
+  "templates.taken": "Er is al een sjabloon “{name}”.",
+  "templates.rename": "Naam wijzigen",
+  "templates.renameOne": "Naam van {name} wijzigen",
+  "templates.delete": "Verwijderen",
+  "templates.deleteOne": "{name} verwijderen",
+  "templates.deleted": "“{name}” verwijderd.",
+  "templates.saveAs": "Deze tekst als sjabloon opslaan",
+  "templates.save": "Opslaan"
 }

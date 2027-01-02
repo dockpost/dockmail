@@ -6,11 +6,14 @@ add-on based mail client:
 - folders: create, rename, move and delete them from their menu; reorder, hide and pick icons
   under "Edit"; rules for incoming mail that the server runs
 - a message list with conversations and a reading pane
+- "All inboxes" above the folders once there are two accounts: one list, where every action goes to
+  the message's own account
 - archiving, deleting, moving and snoozing (B) one message or several, picked at their picture,
   with Ctrl or with Shift, all with undo
 - writing with a signature, suggested addresses and attachments, also dropped on the message;
   replying to one or all with the original quoted, forwarding, drafts, undoing a sent message
   or sending it later
+- text templates: keep what you wrote, and put it into another message
 - a message in a window of its own, its source with all headers, and saving it as a file
 - answering invitations to meetings, seeing what guests answered to your own, and a way to that day
   in the calendar
@@ -44,7 +47,7 @@ only when it is signed with the project key, so a package built here does not in
 
 ## Releasing
 
-1. Set `version` in `addon.toml` and commit it.
+1. Set `version` in `addon.toml` and `package.json` and commit it.
 2. Tag the commit `v` plus that version and push the tag.
 3. `.github/workflows/release.yml` builds the add-on, signs it with Dockpost's project
    key (the Actions secret `ADDON_SIGNING_KEY`) and publishes it as a release. Its

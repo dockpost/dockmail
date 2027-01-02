@@ -319,5 +319,20 @@
   "guestAnswer.tentative": "{name} may come",
   "guestAnswer.declined": "{name} declined your invitation",
   "guestAnswer.outdated": "A newer answer or a change to the event came after this one.",
-  "guestAnswer.doubtful": "This does not show on the event: {email} is not invited, or someone else sent the answer."
+  "guestAnswer.doubtful": "This does not show on the event: {email} is not invited, or someone else sent the answer.",
+  "folders.all": "All inboxes",
+  "move.oneAccount": "These messages are from different accounts. Pick those of one account to move them to a folder.",
+  "templates": "Templates",
+  "templates.none": "No templates yet. Write a text, then save it here to use it again.",
+  "templates.insert": "Put into the message",
+  "templates.name": "Name",
+  "templates.noName": "Give the template a name.",
+  "templates.taken": "There already is a template “{name}”.",
+  "templates.rename": "Rename",
+  "templates.renameOne": "Rename {name}",
+  "templates.delete": "Delete",
+  "templates.deleteOne": "Delete {name}",
+  "templates.deleted": "“{name}” deleted.",
+  "templates.saveAs": "Save this text as a template",
+  "templates.save": "Save"
 }

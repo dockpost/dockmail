@@ -1,17 +1,17 @@
 <script lang="ts">
   import { Button } from "@dockpost/components";
-  import type { Dockpost, Email, Recipients } from "@dockpost/sdk";
+  import type { Dockpost, Recipients } from "@dockpost/sdk";
   import { untrack } from "svelte";
 
   import Addressees from "./Addressees.svelte";
   import Body from "./Body.svelte";
   import { sender, senderAddress, when } from "./format";
   import { t } from "./i18n.svelte";
+  import { idOf, type Mail } from "./joined";
 
   /** One more message of the open conversation: a line, or the whole message once unfolded. */
   let {
     dockpost,
-    account,
     email,
     place,
     open,
@@ -20,8 +20,7 @@
     onmenu,
   }: {
     dockpost: Dockpost;
-    account: string;
-    email: Email;
+    email: Mail;
     /** The folder it is in, if that is not the open one. */
     place?: string;
     open: boolean;
@@ -31,7 +30,7 @@
   } = $props();
 
   // The list hands over new objects with each sync; the message stays the same.
-  const ref = untrack(() => ({ account, email: email.id }));
+  const ref = untrack(() => ({ account: email.account, email: idOf(email) }));
   let recipients: Recipients | null = $state(null);
 
   $effect(() => {
@@ -44,7 +43,7 @@
   });
 </script>
 
-<section id="part-{ref.email}" class:open aria-label={sender(email)}>
+<section id="part-{email.id}" class:open aria-label={sender(email)}>
   <div class="head">
     <button class="line" class:unread={!email.flags.seen} aria-expanded={open} onclick={ontoggle} oncontextmenu={onmenu}>
       <span class="from">{sender(email)}</span>
